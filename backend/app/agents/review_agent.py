@@ -8,6 +8,7 @@
 5. learning_suggestions: 难度匹配、知识缺口、学习路径建议
 """
 
+import asyncio
 import logging
 from app.services.llm_factory import get_llm_client
 from app.services.anti_hallucination import anti_hallucination
@@ -149,27 +150,28 @@ class ReviewAgent:
                 "summary": str,
             }
         """
-        # ① 先运行防幻觉验证
+        # ① 构建审核 prompt；防幻觉验证与五维审核互不依赖，并行执行以缩短整体耗时
         validation_text = self._extract_validation_text(content)
-        hallucination_result = None
-        if validation_text:
-            hallucination_result = await anti_hallucination.validate(
-                content=validation_text,
-                knowledge_point=knowledge_point,
-            )
-
-        # ② 构建 LLM 审核 prompt
         user_prompt = self._build_prompt(content, knowledge_point, student_profile)
-
-        # ③ 调用 LLM 获取五维度审核结果
-        response = await get_llm_client().chat(
+        review_coro = get_llm_client().chat(
             messages=[{"role": "user", "content": user_prompt}],
             system=REVIEW_SYSTEM_PROMPT,
             max_tokens=2048,
             temperature=0.3,
         )
+        if validation_text:
+            hallucination_result, response = await asyncio.gather(
+                anti_hallucination.validate(
+                    content=validation_text,
+                    knowledge_point=knowledge_point,
+                ),
+                review_coro,
+            )
+        else:
+            hallucination_result = None
+            response = await review_coro
 
-        # ④ 解析 LLM 返回
+        # ② 解析 LLM 返回
         llm_review = self._parse_response(response["content"])
 
         # ⑤ 合并防幻觉结果并计算总分

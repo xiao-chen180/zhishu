@@ -381,6 +381,10 @@ export const resourceApi = {
   list: (studentId: string) =>
     request<ResourceItem[]>(`/resource/list?student_id=${studentId}`),
 
+  // 仅取数量：首页只需资源计数，避免拉取全部资源完整内容
+  count: (studentId: string) =>
+    request<{ count: number }>(`/resource/count?student_id=${studentId}`),
+
   getById: (resourceId: string) =>
     request<ResourceItem>(`/resource/${resourceId}`),
 

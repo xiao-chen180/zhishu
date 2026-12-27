@@ -51,6 +51,7 @@ interface Stats {
 }
 
   const DEFAULT_DAILY_GOAL = 60 // 默认目标每日 60 分钟
+  const givenCount = (r: { count?: number } | null | undefined) => (r && typeof r.count === 'number' ? r.count : 0)
 
 export default function Home() {
   const [stats, setStats] = useState<Stats | null>(null)
@@ -88,7 +89,7 @@ export default function Home() {
       dashboardApi.getCourses(sid).then((data) => setCourses(data.courses)).catch(console.error)
       Promise.all([
         profileApi.getMe().then((p) => setHasProfile(!!p)).catch(err => console.error('[dashboard] profileApi.getMe 失败:', err)),
-        resourceApi.list(sid).then((r) => setResourceCount(Array.isArray(r) ? r.length : 0)).catch(err => console.error('[dashboard] resourceApi.list 失败:', err)),
+        resourceApi.count(sid).then((r) => setResourceCount(r && typeof r.count === 'number' ? r.count : 0)).catch(err => console.error('[dashboard] resourceApi.count 失败:', err)),
       ]).finally(() => setLoadingUser(false))
     })
   }, [])

@@ -1,5 +1,6 @@
 """聊天 API — SSE 流式对话 + Master Agent 编排"""
 
+import asyncio
 import json
 import re
 import uuid
@@ -8,8 +9,8 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
-from app.core.database import get_db
+from sqlalchemy import select, update
+from app.core.database import get_db, async_session
 from app.core.dependencies import get_current_user
 from app.core.validators import _validate_uuid_optional
 from app.models.student import Student
@@ -25,6 +26,36 @@ from app.services.chat_recommendation_service import chat_recommendation_service
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+
+# 传给 LLM 的历史消息上限（保留最近 N 条，避免长会话 prompt 无限膨胀）
+HISTORY_LIMIT = 20
+
+
+async def _generate_session_title(session_id: uuid.UUID, message: str) -> None:
+    """后台生成会话标题并更新；失败静默忽略（保留消息前缀作为兜底标题）。
+
+    不阻塞首条消息的 SSE 响应，避免标题生成（额外一次 LLM 调用）拖慢首字延迟。
+    """
+    try:
+        title_prompt = f"用10个字以内概括这个请求的核心内容，只输出标题，不要其他文字：{message[:100]}"
+        title_response = await get_llm_client().chat(
+            messages=[{"role": "user", "content": title_prompt}],
+            system="你是一个标题生成器。用简短的中文概括用户请求的核心内容。",
+            max_tokens=30,
+            temperature=0.3,
+        )
+        generated_title = title_response.get("content", "").strip().strip('"').strip("'")
+        if not generated_title or len(generated_title) > 20:
+            return
+        async with async_session() as title_db:
+            await title_db.execute(
+                update(ChatSession)
+                .where(ChatSession.id == session_id)
+                .values(title=generated_title)
+            )
+            await title_db.commit()
+    except Exception as e:
+        logger.warning("会话标题生成失败，保留默认标题: %s", e)
 
 
 def _extract_knowledge_point(message: str) -> str:
@@ -514,7 +545,7 @@ async def _handle_state_graph_stream(
     resources = final_state.get("resources", [])
 
     # 切片推 token（让前端实时看到内容，更小的切片让显示更平滑）
-    chunk_size = 8
+    chunk_size = 32
     for i in range(0, len(final_response), chunk_size):
         chunk = final_response[i:i + chunk_size]
         if chunk:
@@ -557,34 +588,23 @@ async def stream_chat(req: ChatRequest, db: AsyncSession = Depends(get_db), user
             select(ChatSession).where(ChatSession.id == uuid.UUID(req.session_id))
         )
         session = result.scalar_one_or_none()
+        # 只能向自己的会话追加消息，防止越权写入他人会话
+        if not session or session.student_id != user.id:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=404, detail="会话不存在")
     else:
         session = None
 
     if not session:
-        # 用 LLM 生成简短标题
-        title = req.message[:50]
-        try:
-            title_prompt = f"用10个字以内概括这个请求的核心内容，只输出标题，不要其他文字：{req.message[:100]}"
-            title_response = await get_llm_client().chat(
-                messages=[{"role": "user", "content": title_prompt}],
-                system="你是一个标题生成器。用简短的中文概括用户请求的核心内容。",
-                max_tokens=30,
-                temperature=0.3,
-            )
-            generated_title = title_response.get("content", "").strip().strip('"').strip("'")
-            if generated_title and len(generated_title) <= 20:
-                title = generated_title
-        except Exception as e:
-            # 标题生成失败不影响主流程，用默认标题兜底
-            logger.warning("会话标题生成失败，使用默认标题: %s", e)
-
+        # 先用消息前缀作为临时标题；标题摘要交给后台任务生成，不阻塞首条消息响应
         session = ChatSession(
             id=uuid.uuid4(),
             student_id=uuid.UUID(req.student_id),
-            title=title,
+            title=req.message[:50],
         )
         db.add(session)
         await db.commit()
+        asyncio.create_task(_generate_session_title(session.id, req.message))
 
     # 保存用户消息
     user_msg = ChatMessage(
@@ -596,13 +616,14 @@ async def stream_chat(req: ChatRequest, db: AsyncSession = Depends(get_db), user
     db.add(user_msg)
     await db.commit()
 
-    # 获取对话历史
+    # 获取对话历史（只取最近 HISTORY_LIMIT 条传给 LLM，控制上下文长度与 token 成本）
     result = await db.execute(
         select(ChatMessage)
         .where(ChatMessage.session_id == session.id)
-        .order_by(ChatMessage.created_at)
+        .order_by(ChatMessage.created_at.desc())
+        .limit(HISTORY_LIMIT)
     )
-    history = [{"role": m.role, "content": m.content} for m in result.scalars().all()]
+    history = [{"role": m.role, "content": m.content} for m in reversed(result.scalars().all())]
 
     # 获取学生画像
     profile_result = await db.execute(

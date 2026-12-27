@@ -134,48 +134,60 @@ async def get_dashboard_stats(
         streak_days += 1
         check -= timedelta(days=1)
 
-    # ═══ 已学知识点：学习记录中出现过的非空知识点 ═══
+    # ═══ 已学知识点 + 累计学习时长：合并为一次聚合查询 ═══
     kp_conditions = (
-        LearningRecord.student_id == sid,
         LearningRecord.knowledge_point.isnot(None),
         LearningRecord.knowledge_point != "",
         LearningRecord.knowledge_point.notin_(PAGE_ACTIVITY_KEYS),
     )
-    total_kp_result = await db.execute(
-        select(func.count(func.distinct(LearningRecord.knowledge_point))).where(*kp_conditions)
+    kp_agg_result = await db.execute(
+        select(
+            func.count(func.distinct(LearningRecord.knowledge_point))
+            .filter(*kp_conditions).label("total_kp"),
+            func.count(func.distinct(LearningRecord.knowledge_point))
+            .filter(*kp_conditions, LearningRecord.created_at >= week_ago).label("week_kp"),
+            func.coalesce(func.sum(LearningRecord.duration_seconds), 0).label("total_seconds"),
+        ).where(LearningRecord.student_id == sid)
     )
-    knowledge_points = int(total_kp_result.scalar() or 0)
-    week_kp_result = await db.execute(
-        select(func.count(func.distinct(LearningRecord.knowledge_point)))
-        .where(*kp_conditions, LearningRecord.created_at >= week_ago)
-    )
-    week_knowledge_points = int(week_kp_result.scalar() or 0)
-
-    # ═══ 累计学习时长（全量）+ 本周时长 ═══
-    total_seconds_result = await db.execute(
-        select(func.coalesce(func.sum(LearningRecord.duration_seconds), 0))
-        .where(LearningRecord.student_id == sid)
-    )
-    total_seconds = int(total_seconds_result.scalar() or 0)
+    kp_row = kp_agg_result.one()
+    knowledge_points = int(kp_row.total_kp or 0)
+    week_knowledge_points = int(kp_row.week_kp or 0)
+    total_seconds = int(kp_row.total_seconds or 0)
     total_hours = total_seconds / 3600
     week_total_secs = sum(daily_agg.get(today - timedelta(days=i), 0) for i in range(7))
     week_total_hours = week_total_secs / 3600
 
-    # ═══ 练习正确率环比：本周 vs 上周 ═══
-    def _week_score_expr(start):
-        return select(func.avg(LearningRecord.score)).where(
-            LearningRecord.student_id == sid,
-            LearningRecord.action == "exercise",
-            LearningRecord.score.isnot(None),
-            LearningRecord.created_at >= start,
-        )
-
-    this_week_avg = (await db.execute(
-        _week_score_expr(week_ago)
-    )).scalar()
-    prev_week_avg = (await db.execute(
-        _week_score_expr(week_ago - timedelta(days=7)).where(LearningRecord.created_at < week_ago)
-    )).scalar()
+    # ═══ 练习正确率（本周 / 上周 / 近 30 天）+ 本周自习次数：合并为一次聚合查询 ═══
+    prev_week_start = week_ago - timedelta(days=7)
+    score_agg_result = await db.execute(
+        select(
+            func.avg(LearningRecord.score).filter(
+                LearningRecord.action == "exercise",
+                LearningRecord.score.isnot(None),
+                LearningRecord.created_at >= week_ago,
+            ).label("this_week_avg"),
+            func.avg(LearningRecord.score).filter(
+                LearningRecord.action == "exercise",
+                LearningRecord.score.isnot(None),
+                LearningRecord.created_at >= prev_week_start,
+                LearningRecord.created_at < week_ago,
+            ).label("prev_week_avg"),
+            func.avg(LearningRecord.score).filter(
+                LearningRecord.action == "exercise",
+                LearningRecord.score.isnot(None),
+                LearningRecord.created_at >= thirty_days_ago,
+            ).label("avg_30d"),
+            func.count(LearningRecord.id).filter(
+                LearningRecord.action == "study_session_end",
+                LearningRecord.created_at >= week_ago,
+            ).label("weekly_sessions"),
+        ).where(LearningRecord.student_id == sid)
+    )
+    score_row = score_agg_result.one()
+    this_week_avg = score_row.this_week_avg
+    prev_week_avg = score_row.prev_week_avg
+    avg_score = round(float(score_row.avg_30d), 1) if score_row.avg_30d is not None else 0
+    weekly_study_sessions = int(score_row.weekly_sessions or 0)
     if this_week_avg is not None and prev_week_avg is not None:
         diff = float(this_week_avg) - float(prev_week_avg)
         accuracy_trend = f"{'+' if diff >= 0 else ''}{diff:.0f}% 较上周"
@@ -199,39 +211,17 @@ async def get_dashboard_stats(
         path_progress = "0%"
         path_progress_trend = "0 / 0 节点"
 
-    total_exercises = 0
-    avg_score = 0
-
     recent_resources = []
 
-    # 1.5 实际计算练习正确率（avg_score）— 取近 30 天 score 非空且 action=exercise 的平均分
-    avg_score_q = await db.execute(
-        select(func.avg(LearningRecord.score))
-        .where(
-            LearningRecord.student_id == sid,
-            LearningRecord.action == 'exercise',
-            LearningRecord.score.isnot(None),
-            LearningRecord.created_at >= thirty_days_ago,
-        )
+    # 2. 最近聊天消息（JOIN 会话表一次查询，避免先查 session_ids 再查消息的两次往返）
+    recent_chats_result = await db.execute(
+        select(ChatMessage)
+        .join(ChatSession, ChatMessage.session_id == ChatSession.id)
+        .where(ChatSession.student_id == sid)
+        .order_by(ChatMessage.created_at.desc())
+        .limit(3)
     )
-    avg_score_raw = avg_score_q.scalar()
-    if avg_score_raw is not None:
-        avg_score = round(float(avg_score_raw), 1)
-
-    # 2. 最近聊天消息
-    session_ids_result = await db.execute(
-        select(ChatSession.id).where(ChatSession.student_id == sid)
-    )
-    session_ids = [row[0] for row in session_ids_result.all()]
-    recent_chats = []
-    if session_ids:
-        recent_chats_result = await db.execute(
-            select(ChatMessage)
-            .where(ChatMessage.session_id.in_(session_ids))
-            .order_by(ChatMessage.created_at.desc())
-            .limit(3)
-        )
-        recent_chats = recent_chats_result.scalars().all()
+    recent_chats = recent_chats_result.scalars().all()
 
     # 3. 最近学习行为记录（练习/自习/路径/画像等）
     recent_records_result = await db.execute(
@@ -300,15 +290,6 @@ async def get_dashboard_stats(
     # 按时间排序，取最近 8 条
     activities.sort(key=lambda x: x.get("time", ""), reverse=True)
     activities = activities[:8]
-
-    # 本周自习次数
-    study_sessions_result = await db.execute(
-        select(func.count(LearningRecord.id))
-        .where(LearningRecord.student_id == sid,
-               LearningRecord.action == 'study_session_end',
-               LearningRecord.created_at >= week_ago)
-    )
-    weekly_study_sessions = study_sessions_result.scalar_one() or 0
 
     return {
         "knowledge_points": knowledge_points,

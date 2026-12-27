@@ -9,8 +9,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, field_validator, Field
 from typing import List
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
-from app.core.database import get_db
+from sqlalchemy import select, func, or_
+from app.core.database import get_db, async_session
 from app.core.dependencies import get_current_user, valid_student_id
 from app.core.validators import _validate_uuid
 from app.core.agent_metrics import agent_metrics
@@ -33,6 +33,33 @@ from app.models.exercise_bank import ExerciseBank
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+
+
+async def _save_exercises_to_bank(
+    exercises: list[dict], knowledge_point: str, student_id: str
+) -> int:
+    """批量把生成题目写入题库：显式生成 UUID + 单次 commit（避免逐题 flush 的多次往返）"""
+    if not exercises:
+        return 0
+    uid = uuid.UUID(student_id)
+    async with async_session() as save_db:
+        for ex in exercises:
+            item_id = uuid.uuid4()
+            save_db.add(ExerciseBank(
+                id=item_id,
+                question=ex.get("question", ""),
+                exercise_type=ex.get("type", "choice"),
+                options=ex.get("options"),
+                answer=ex.get("answer", ""),
+                explanation=ex.get("explanation", ""),
+                difficulty=ex.get("difficulty", 50),
+                knowledge_point=knowledge_point,
+                source="ai",
+                created_by=uid,
+            ))
+            ex["exercise_id"] = str(item_id)
+        await save_db.commit()
+    return len(exercises)
 
 
 # ====================================================================
@@ -72,6 +99,8 @@ class LearningPackageRequest(BaseModel):
     student_id: str
     knowledge_point: str
     phase: str
+    # 默认复用已生成的同阶段资源；force=True 时强制重新生成
+    force: bool = False
 
 
 class ExerciseGenerateRequest(BaseModel):
@@ -341,6 +370,90 @@ async def list_resources(
 
 
 # ====================================================================
+# 4a. GET /count — 资源数量（首页统计用，避免拉取完整资源内容）
+# ====================================================================
+
+@router.get("/count")
+async def count_resources(
+    student_id: uuid.UUID = Depends(valid_student_id),
+    db: AsyncSession = Depends(get_db),
+    user: Student = Depends(get_current_user),
+):
+    """获取资源数量（自己的 + 预设）"""
+    if user.id != student_id:
+        raise HTTPException(status_code=403, detail="只能查看自己的数据")
+    result = await db.execute(
+        select(func.count(Resource.id)).where(
+            or_(Resource.student_id == student_id, Resource.is_preset == True)
+        )
+    )
+    return {"count": int(result.scalar() or 0)}
+
+
+@router.get("/learning-package")
+async def get_learning_package(
+    student_id: uuid.UUID = Depends(valid_student_id),
+    knowledge_point: str = "",
+    phase: str = "learn",
+    db: AsyncSession = Depends(get_db),
+    user: Student = Depends(get_current_user),
+):
+    """获取某个知识点的学习包（按阶段）"""
+    if user.id != student_id:
+        raise HTTPException(status_code=403, detail="只能查看自己的数据")
+    if not knowledge_point:
+        raise HTTPException(status_code=400, detail="knowledge_point 不能为空")
+
+    type_map = {
+        "learn": ["knowledge", "mindmap", "audio"],
+        "practice": ["exercise"],
+        "review": ["code", "knowledge"],
+    }
+    allowed_types = type_map.get(phase, ["knowledge"])
+
+    # 一次查询取回该学生该知识点的全部资源，本地过滤阶段内容并计算进度（减少一次 DB 往返）
+    result = await db.execute(
+        select(Resource)
+        .where(
+            Resource.student_id == student_id,
+            Resource.knowledge_point == knowledge_point,
+        )
+        .order_by(Resource.created_at.desc())
+    )
+    all_resources = result.scalars().all()
+    all_types = {r.resource_type for r in all_resources}
+    resources = [r for r in all_resources if r.resource_type in allowed_types]
+    progress = {
+        "learn": any(t in all_types for t in ["knowledge", "mindmap", "audio"]),
+        "practice": "exercise" in all_types,
+        "review": any(t in all_types for t in ["code", "knowledge"]),
+    }
+
+    next_phase = None
+    if phase == "learn" and progress["learn"]:
+        next_phase = "practice"
+    elif phase == "practice" and progress["practice"]:
+        next_phase = "review"
+
+    return {
+        "knowledge_point": knowledge_point,
+        "phase": phase,
+        "resources": [
+            {
+                "resource_id": str(r.id),
+                "type": r.resource_type,
+                "title": r.title,
+                "content": r.content,
+                "difficulty": r.difficulty,
+            }
+            for r in resources
+        ],
+        "next_phase": next_phase,
+        "progress": progress,
+    }
+
+
+# ====================================================================
 # 4b. GET /{resource_id} — 单个资源详情
 # ====================================================================
 
@@ -444,81 +557,6 @@ async def delete_resource(
 
 
 # ====================================================================
-# 7. GET /learning-package — 获取学习包（按阶段）
-# ====================================================================
-
-@router.get("/learning-package")
-async def get_learning_package(
-    student_id: uuid.UUID = Depends(valid_student_id),
-    knowledge_point: str = "",
-    phase: str = "learn",
-    db: AsyncSession = Depends(get_db),
-    user: Student = Depends(get_current_user),
-):
-    """获取某个知识点的学习包（按阶段）"""
-    if user.id != student_id:
-        raise HTTPException(status_code=403, detail="只能查看自己的数据")
-    if not knowledge_point:
-        raise HTTPException(status_code=400, detail="knowledge_point 不能为空")
-
-    type_map = {
-        "learn": ["knowledge", "mindmap", "audio"],
-        "practice": ["exercise"],
-        "review": ["code", "knowledge"],
-    }
-    allowed_types = type_map.get(phase, ["knowledge"])
-
-    result = await db.execute(
-        select(Resource)
-        .where(
-            Resource.student_id == student_id,
-            Resource.knowledge_point == knowledge_point,
-            Resource.resource_type.in_(allowed_types),
-        )
-        .order_by(Resource.created_at.desc())
-    )
-    resources = result.scalars().all()
-
-    # 各阶段完成状态
-    all_types_result = await db.execute(
-        select(Resource.resource_type)
-        .where(
-            Resource.student_id == student_id,
-            Resource.knowledge_point == knowledge_point,
-        )
-    )
-    all_types = [r for (r,) in all_types_result.all()]
-    progress = {
-        "learn": any(t in all_types for t in ["knowledge", "mindmap", "audio"]),
-        "practice": "exercise" in all_types,
-        "review": any(t in all_types for t in ["code", "knowledge"]),
-    }
-
-    next_phase = None
-    if phase == "learn" and progress["learn"]:
-        next_phase = "practice"
-    elif phase == "practice" and progress["practice"]:
-        next_phase = "review"
-
-    return {
-        "knowledge_point": knowledge_point,
-        "phase": phase,
-        "resources": [
-            {
-                "resource_id": str(r.id),
-                "type": r.resource_type,
-                "title": r.title,
-                "content": r.content,
-                "difficulty": r.difficulty,
-            }
-            for r in resources
-        ],
-        "next_phase": next_phase,
-        "progress": progress,
-    }
-
-
-# ====================================================================
 # 8. POST /learning-package/generate/stream — 生成学习包
 # ====================================================================
 
@@ -544,6 +582,28 @@ async def generate_learning_package_stream(
     phase = req.phase
     type_map = {"learn": "knowledge", "practice": "exercise", "review": "code"}
     resource_type = type_map.get(phase, "knowledge")
+
+    # 同阶段资源已存在时直接复用，避免重复调用 LLM / 防幻觉验证
+    if not req.force:
+        existing_result = await db.execute(
+            select(Resource)
+            .where(
+                Resource.student_id == uuid.UUID(req.student_id),
+                Resource.knowledge_point == req.knowledge_point,
+                Resource.resource_type == resource_type,
+            )
+            .order_by(Resource.created_at.desc())
+            .limit(1)
+        )
+        existing = existing_result.scalar_one_or_none()
+        if existing:
+            return {
+                "resource_id": str(existing.id),
+                "knowledge_point": req.knowledge_point,
+                "phase": phase,
+                "content": existing.content,
+                "reused": True,
+            }
 
     # 生成内容
     content = {}
@@ -627,29 +687,8 @@ async def generate_exercises_stream(
             )[:max(0, req.count)]
             yield sse_progress(0.7, "正在防幻觉验证...")
 
-            # 保存到题库（flush 生成 UUID 后回填给前端）
-            from app.core.database import async_session
-            saved_count = 0
-            async with async_session() as save_db:
-                for ex in exercises:
-                    bank_item = ExerciseBank(
-                        question=ex.get("question", ""),
-                        exercise_type=ex.get("type", "choice"),
-                        options=ex.get("options"),
-                        answer=ex.get("answer", ""),
-                        explanation=ex.get("explanation", ""),
-                        difficulty=ex.get("difficulty", 50),
-                        knowledge_point=req.knowledge_point,
-                        source="ai",
-                        created_by=uuid.UUID(req.student_id),
-                    )
-                    save_db.add(bank_item)
-                    # flush 生成 UUID 并回填到原 dict（前端靠这个 ID 加入错题本）
-                    await save_db.flush()
-                    ex["exercise_id"] = str(bank_item.id)
-                    saved_count += 1
-                if saved_count > 0:
-                    await save_db.commit()
+            # 保存到题库并回填 exercise_id（前端靠这个 ID 加入错题本）
+            await _save_exercises_to_bank(exercises, req.knowledge_point, req.student_id)
 
             yield sse_progress(1.0, "生成完成")
             yield sse_result({
@@ -725,25 +764,8 @@ async def generate_exercises(
 
         exercises = exercises[:max(0, req.count)]
 
-        # 保存到题库（flush 生成 UUID 后回填给前端）
-        from app.core.database import async_session
-        async with async_session() as save_db:
-            for ex in exercises:
-                bank_item = ExerciseBank(
-                    question=ex.get("question", ""),
-                    exercise_type=ex.get("type", "choice"),
-                    options=ex.get("options"),
-                    answer=ex.get("answer", ""),
-                    explanation=ex.get("explanation", ""),
-                    difficulty=ex.get("difficulty", 50),
-                    knowledge_point=req.knowledge_point,
-                    source="ai",
-                    created_by=uuid.UUID(req.student_id),
-                )
-                save_db.add(bank_item)
-                await save_db.flush()
-                ex["exercise_id"] = str(bank_item.id)
-            await save_db.commit()
+        # 保存到题库并回填 exercise_id
+        await _save_exercises_to_bank(exercises, req.knowledge_point, req.student_id)
 
         generation_time = round(time.time() - start_time, 2)
         
@@ -780,23 +802,22 @@ async def get_exercise_pool(
     )
     exercises = result.scalars().all()
 
-    return {
-        "exercises": [
-            {
-                "exercise_id": str(ex.id),
-                # 历史数据里的 judge/coding 等题型统一按简答题返回
-                "type": normalize_exercise_type(ex.exercise_type),
-                "question": ex.question,
-                "options": ex.options if normalize_exercise_type(ex.exercise_type) == "choice" else None,
-                "answer": ex.answer,
-                "explanation": ex.explanation,
-                "difficulty": ex.difficulty,
-                "knowledge_point": ex.knowledge_point,
-                "source": ex.source,
-            }
-            for ex in exercises
-        ]
-    }
+    items = []
+    for ex in exercises:
+        # 历史数据里的 judge/coding 等题型统一按简答题返回
+        ex_type = normalize_exercise_type(ex.exercise_type)
+        items.append({
+            "exercise_id": str(ex.id),
+            "type": ex_type,
+            "question": ex.question,
+            "options": ex.options if ex_type == "choice" else None,
+            "answer": ex.answer,
+            "explanation": ex.explanation,
+            "difficulty": ex.difficulty,
+            "knowledge_point": ex.knowledge_point,
+            "source": ex.source,
+        })
+    return {"exercises": items}
 
 
 # ====================================================================
