@@ -10,7 +10,7 @@ const pageTitles: Record<string, { title: string; sub: string }> = {
   },
   '/profile': {
     title: '学习画像',
-    sub: '六维个性化分析 · 画像驱动学习',
+    sub: '七维个性化分析 · 画像驱动学习',
   },
   '/resources': {
     title: '资源中心',

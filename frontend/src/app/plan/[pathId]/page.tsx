@@ -153,8 +153,8 @@ export default function PathDetailPage() {
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
               </div>
               <div className="ps-body">
-                <span className="ps-val">AI</span>
-                <span className="ps-label">画像驱动</span>
+                <span className="ps-val">{path.degraded ? '模板' : 'AI'}</span>
+                <span className="ps-label">{path.degraded ? '降级生成' : '画像驱动'}</span>
               </div>
             </div>
             <div className="path-progress">

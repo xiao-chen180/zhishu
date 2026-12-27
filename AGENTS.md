@@ -78,7 +78,7 @@ cd frontend && npm run build                       # 28 页面
 - **StateGraph**: `intent_recognition → task_planning → conditional_route → 6 Agent → result_aggregation → response_generation`
 - **DB JSON 格式**: assistant 消息存 `{"type":"tutor","data":{"answer":"..."}}` 或 `{"type":"multi","data":{"final_response":"..."}}`
 - **前端 `loadSession`**: 解析 JSON 提取 `answer` / `final_response`，统一 `rendered=false` 让 `markdownToHtml` 渲染
-- **题库出题**: StateGraph exercise 意图 → 保存到 `exercises` 表（去重 + 限容 20 道/知识点）→ 回复追加 `[👉 点击前往题库作答](/tiku?kp=xxx)`。题型：选择题 + 简答题（已移除编程题和判断题）
+- **题库出题**: 对话 exercise 意图 → 从自然语言提取知识点（去掉“N 道/练习题”）、稳健提取末尾 JSON（兼容无分隔线/代码块）→ 只保留 choice + short_answer → 写入公共题库 `exercise_bank`（`created_by`=学生，回填 `exercise_id`）→ 结果附带 `jump_link: [👉 点击前往题库作答](/tiku?kp=xxx)`，同时出现在 `/tiku` 题池与管理后台题库。旧的 `exercises` 表为历史学生练习记录，不再作为对话出题落点。
 - **MiMo v2.6 Flash**: 官方平台 `https://api.xiaomimimo.com/v1`，`api-key` 头或 `Authorization: Bearer` 均可；模型 id 必须全小写 `mimo-v2.6-flash`（写成 `MiMo-V2.6-Flash` 会 400 Unsupported model）；`/models` 可列出当前可用模型。旧的 `token-plan-cn.xiaomimimo.com` 地址不再接受新 Key。
 - **LLM 降级链**: `MiMoClient` 按 `model_chain`（主模型 + `MIMO_FALLBACK_MODELS`）依次调用；429/超时/5xx/空 choices 换下一个模型，401/403 不重试直接失败；流式在首 token 前失败会切模型，已输出后失败不重试（避免重复内容）。新测试：`backend/tests/test_llm_fallback.py`。
 - **防幻觉**: 6 Agent 接 `validate()`（Document/Exercise 走三层，其他走 `skip_llm=True` 快速模式）
