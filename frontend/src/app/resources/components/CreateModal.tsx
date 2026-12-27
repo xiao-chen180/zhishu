@@ -346,7 +346,6 @@ function AICreatePanel({ onCreated, onClose }: { onCreated: (r: ResourceItem) =>
       )}
     </div>
   )
-
 }
 
 function ManualCreatePanel({ onCreated, onClose }: { onCreated: (r: ResourceItem) => void; onClose: () => void }) {

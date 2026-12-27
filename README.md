@@ -173,6 +173,8 @@ npm run dev
 | 管理端 | http://localhost:3000/admin/login | admin / admin123 |
 | API 文档 | http://localhost:8001/docs | - |
 
+> 前端同样可用 `http://127.0.0.1:3000` 访问。后端默认 CORS 已同时允许 `http://localhost:3000` 与 `http://127.0.0.1:3000`；若你在 `.env` 中自定义 `CORS_ORIGINS`，请把两个来源都写入白名单，否则从 `127.0.0.1` 访问时登录等请求会被 CORS 拦截。
+
 ## 使用流程
 
 ### 学生端

@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react'
 import { useAdmin } from '@/lib/admin/context'
 import { AdminCheckbox, BatchDeleteBar, useSelection } from '@/lib/admin/components'
 import { adminApi, type AdminChat, type AdminChatMessage } from '@/lib/api'
+import { formatAssistantContent } from '@/lib/assistantContent'
+import { markdownToHtml } from '@/lib/markdown'
 
 export default function ChatsPage() {
   const { showToast } = useAdmin()
@@ -175,12 +177,20 @@ export default function ChatsPage() {
                     const cls = m.role === 'user' ? 'u' : 'a'
                     const av = { background: m.role === 'user' ? 'var(--warm-soft)' : 'var(--info-soft)', color: m.role === 'user' ? 'var(--warm)' : 'var(--info)' }
                     const ico = m.role === 'user' ? 'U' : 'A'
+                    const display = m.role === 'assistant' ? formatAssistantContent(m.content) : m.content
                     return (
                       <div key={m.id} className={`admin-cht-msg ${cls}`}>
                         <div className="admin-cht-av" style={av}>
                           {ico}
                         </div>
-                        <div className="admin-cht-bl">{m.content}</div>
+                        {m.role === 'assistant' ? (
+                          <div
+                            className="admin-cht-bl"
+                            dangerouslySetInnerHTML={{ __html: markdownToHtml(display) }}
+                          />
+                        ) : (
+                          <div className="admin-cht-bl">{display}</div>
+                        )}
                       </div>
                     )
                   })

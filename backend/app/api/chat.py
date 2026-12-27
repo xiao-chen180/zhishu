@@ -76,42 +76,8 @@ def _extract_exercises_result(text: str) -> dict:
 
 def _sanitize_exercises(exercises, kp: str) -> list[dict]:
     """规整题目字段：只保留 choice / short_answer，过滤空题与无效结构"""
-    out: list[dict] = []
-    for ex in exercises if isinstance(exercises, list) else []:
-        if not isinstance(ex, dict):
-            continue
-        q = str(ex.get("question") or "").strip()
-        if not q:
-            continue
-        ex_type = str(ex.get("type") or ex.get("exercise_type") or "choice").strip()
-        if ex_type == "judge":
-            ex_type = "short_answer"
-        if ex_type not in ("choice", "short_answer"):
-            continue
-        options = ex.get("options") if isinstance(ex.get("options"), list) else []
-        if ex_type == "choice":
-            options = [str(o).strip() for o in options if str(o).strip()]
-            if len(options) < 2:
-                ex_type = "short_answer"
-        if ex_type != "choice":
-            options = []
-        answer = ex.get("answer")
-        if isinstance(answer, list):
-            answer = "；".join(str(a) for a in answer)
-        try:
-            difficulty = max(0, min(100, int(float(ex.get("difficulty", 50)))))
-        except (TypeError, ValueError):
-            difficulty = 50
-        out.append({
-            "type": ex_type,
-            "question": q,
-            "options": options,
-            "answer": str(answer or "").strip(),
-            "explanation": str(ex.get("explanation") or "").strip(),
-            "difficulty": difficulty,
-            "knowledge_point": str(ex.get("knowledge_point") or kp or "").strip() or kp,
-        })
-    return out
+    from app.services.exercise_sanitize import sanitize_exercises
+    return sanitize_exercises(exercises, kp)
 
 
 # 流式专用 system prompt — 让 LLM 先输出人类可读文本，末尾跟 JSON
@@ -131,8 +97,8 @@ STREAM_EXERCISE_SYSTEM = """你是一个练习题生成器。请按以下两部�
 规则：
 - 先输出前半部分（markdown），再输出 ---JSON_DATA---，再输出 JSON
 - 两部分内容必须完全一致
-- type 必须是以下值之一：choice(选择题)、judge(判断题)、short_answer(简答题)、coding(编程题)
-- 答案格式：选择题 answer 必须是选项字母 A/B/C/D；判断题 answer 必须是 "正确" 或 "错误"
+- type 只能是 choice(选择题) 或 short_answer(简答题)，不要生成判断题、编程题
+- 选择题必须同时有 options（至少 2 个）和 answer（选项字母 A/B/C/D）；简答题 options 为 []，answer 为参考答案
 - 只输出以上内容，不要额外文字"""
 
 

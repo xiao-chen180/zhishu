@@ -37,6 +37,13 @@ interface RecentItem {
   time: string
 }
 
+// 产品约定只包含选择题与简答题
+const SUPPORTED_TABS = ['choice', 'short_answer'] as const
+
+function normalizeExerciseType(type: unknown): 'choice' | 'short_answer' {
+  return type === 'choice' ? 'choice' : 'short_answer'
+}
+
 function getTypeLabel(type: string) {
   return { choice: '选择题', judge: '判断题', short_answer: '简答题', coding: '编程题' }[type] || type
 }
@@ -153,7 +160,11 @@ export default function TikuPage() {
     } catch {}
     exerciseApi.pool(sid, 30)
       .then((data) => {
-        setExercises(data.exercises || [])
+        const list = (data.exercises || []).map((ex) => ({
+          ...ex,
+          type: normalizeExerciseType(ex.type),
+        }))
+        setExercises(list)
         setLoading(false)
       })
       .catch(() => setLoading(false))
@@ -222,7 +233,7 @@ export default function TikuPage() {
           const data = e.data as { knowledge_point?: string; exercises?: Array<Record<string, unknown>>; count?: number }
           const newExs: Exercise[] = (data.exercises || []).map((ex: any) => ({
             exercise_id: ex.exercise_id || `ai-${Date.now()}-${Math.random()}`,
-            type: ex.type as Exercise['type'],
+            type: normalizeExerciseType(ex.type),
             question: ex.question || '',
             options: ex.options,
             answer: ex.answer,
@@ -262,10 +273,9 @@ export default function TikuPage() {
   const visibleExercises = showHidden ? exercises : hiddenFiltered
   const filtered = visibleExercises.filter((e) => tab === 'all' || e.type === tab)
 
-  // 题型筛选按钮只展示题池里实际存在的题型，避免出现永远为空的残留项
+  // 题型筛选按钮只展示产品支持的题型（选择题 / 简答题），且仅保留题池里实际存在的题型
   const availableTabs = useMemo(() => {
-    const order = ['choice', 'judge', 'short_answer', 'coding'] as const
-    return ['all', ...order.filter((t) => exercises.some((e) => e.type === t))]
+    return ['all', ...SUPPORTED_TABS.filter((t) => exercises.some((e) => e.type === t))]
   }, [exercises])
   const hiddenCount = exercises.length - hiddenFiltered.length
 

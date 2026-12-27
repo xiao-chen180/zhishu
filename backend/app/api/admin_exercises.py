@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-ALLOWED_TYPES = {"choice", "judge", "short_answer", "coding"}
+ALLOWED_TYPES = {"choice", "short_answer"}
 MAX_BATCH_SIZE = 200
 
 

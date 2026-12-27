@@ -1859,7 +1859,11 @@ body:has(.login-page){
 .admin-cht-m{display:flex;flex-direction:column;gap:12px}
 .admin-cht-msg{display:flex;gap:10px;align-items:flex-start}
 .admin-cht-av{width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;flex-shrink:0}
-.admin-cht-bl{padding:10px 14px;border-radius:12px;font-size:12.5px;line-height:1.6;max-width:85%;color:var(--ink-2)}
+.admin-cht-bl{padding:10px 14px;border-radius:12px;font-size:12.5px;line-height:1.6;max-width:85%;color:var(--ink-2);white-space:pre-wrap;word-break:break-word}
+.admin-cht-bl p{margin:0 0 6px}
+.admin-cht-bl p:last-child{margin-bottom:0}
+.admin-cht-bl ul,.admin-cht-bl ol{margin:4px 0 6px;padding-left:20px}
+.admin-cht-bl pre{white-space:pre-wrap;word-break:break-word}
 .admin-cht-msg.u .admin-cht-bl{background:var(--accent-soft);border-bottom-left-radius:4px}
 .admin-cht-msg.a .admin-cht-bl{background:var(--info-soft);border-bottom-right-radius:4px}
 
@@ -4185,7 +4189,7 @@ body:has(.login-page){
   border-radius: 16px; padding: 24px 32px;
   margin-bottom: 32px; position: relative; overflow: hidden;
   animation: emerge .5s var(--ease);
-  display: flex; align-items: center; gap: 24px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 24px;
 }
 
 .path-header::before {
@@ -4219,12 +4223,13 @@ body:has(.login-page){
 /* 区块②：状态 + 简介 */
 .ph-col-2 {
   display: flex; flex-direction: column; gap: 8px;
-  flex: 1; min-width: 0;
+  flex: 1 1 180px; min-width: 160px;
 }
 
 .ph-col-2 .ph-status {
   padding: 4px 12px; border-radius: 6px; font-size: 11px; font-weight: 600;
-  align-self: flex-start;
+  align-self: flex-start; white-space: nowrap; flex-shrink: 0;
+  line-height: 1.5;
 }
 
 .ph-status.active { background: var(--success-soft); color: var(--success) }

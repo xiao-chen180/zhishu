@@ -24,6 +24,10 @@ from app.agents.exercise_agent import exercise_agent
 from app.agents.scoring_agent import scoring_agent
 from app.services.anti_hallucination import anti_hallucination
 from app.services.json_parser import parse_json_response
+from app.services.exercise_sanitize import (
+    normalize_exercise_type,
+    sanitize_exercises,
+)
 from app.core.sse_utils import sse_stream_response, sse_progress, sse_result, sse_done, sse_error
 from app.models.exercise_bank import ExerciseBank
 
@@ -618,7 +622,9 @@ async def generate_exercises_stream(
                 variant="mixed",
             )
 
-            exercises = result.get("exercises", [])
+            exercises = sanitize_exercises(
+                result.get("exercises", []), req.knowledge_point
+            )[:max(0, req.count)]
             yield sse_progress(0.7, "正在防幻觉验证...")
 
             # 保存到题库（flush 生成 UUID 后回填给前端）
@@ -674,10 +680,15 @@ async def generate_exercises(
     start_time = time.time()
     
     try:
-        # 确定题型
-        exercise_types = req.types if req.types else ["choice", "judge", "short_answer"]
-        
-        # 调用 agent 生成题目
+        # 确定题型：产品仅支持 choice / short_answer
+        requested = req.types or ["choice", "short_answer"]
+        exercise_types = []
+        for t in requested:
+            nt = normalize_exercise_type(t)
+            if nt not in exercise_types:
+                exercise_types.append(nt)
+
+        # 调用 agent 生成题目（agent 内部已统一规整题型）
         result = await exercise_agent.generate(
             knowledge_point=req.knowledge_point,
             student_profile=None,
@@ -686,12 +697,14 @@ async def generate_exercises(
             variant="mixed",
         )
 
-        exercises = result.get("exercises", [])
-        
+        exercises = sanitize_exercises(
+            result.get("exercises", []), req.knowledge_point
+        )
+
         # 根据 types 过滤题目
-        if exercise_types and "all" not in exercise_types:
+        if exercise_types and "all" not in requested:
             exercises = [ex for ex in exercises if ex.get("type") in exercise_types]
-        
+
         # 如果过滤后题目不够，补充生成
         if len(exercises) < req.count:
             additional_result = await exercise_agent.generate(
@@ -701,8 +714,16 @@ async def generate_exercises(
                 count=req.count - len(exercises),
                 variant="mixed",
             )
-            additional_exercises = additional_result.get("exercises", [])
+            additional_exercises = sanitize_exercises(
+                additional_result.get("exercises", []), req.knowledge_point
+            )
+            if exercise_types and "all" not in requested:
+                additional_exercises = [
+                    ex for ex in additional_exercises if ex.get("type") in exercise_types
+                ]
             exercises.extend(additional_exercises)
+
+        exercises = exercises[:max(0, req.count)]
 
         # 保存到题库（flush 生成 UUID 后回填给前端）
         from app.core.database import async_session
@@ -761,9 +782,10 @@ async def get_exercise_pool(
         "exercises": [
             {
                 "exercise_id": str(ex.id),
-                "type": ex.exercise_type,
+                # 历史数据里的 judge/coding 等题型统一按简答题返回
+                "type": normalize_exercise_type(ex.exercise_type),
                 "question": ex.question,
-                "options": ex.options,
+                "options": ex.options if normalize_exercise_type(ex.exercise_type) == "choice" else None,
                 "answer": ex.answer,
                 "explanation": ex.explanation,
                 "difficulty": ex.difficulty,

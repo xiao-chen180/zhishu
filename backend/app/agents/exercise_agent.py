@@ -1,14 +1,15 @@
 """Exercise Agent — 多学科自适应练习题生成
 
-根据学生画像、学科类型和 variant，生成不同类型的练习题：
-- 编程类：选择题 + 编程题
-- 数学类：选择题 + 计算题 + 证明题
-- 理论类：选择题 + 简答题 + 论述题
+产品约定只生成两类题型：
+- 选择题（choice）
+- 简答题（short_answer）
+不同学科仅在题目内容与难度上做区分，不再生成判断题 / 编程题。
 """
 
 from app.services.llm_factory import get_llm_client
 from app.services.anti_hallucination import anti_hallucination
 from app.services.json_parser import parse_json_response
+from app.services.exercise_sanitize import sanitize_exercises
 import logging
 
 logger = logging.getLogger(__name__)
@@ -93,7 +94,8 @@ MATH_SYSTEM_PROMPT = """你是一个专业的数学练习题生成器。为指�
 PROGRAMMING_SYSTEM_PROMPT = """你是一个专业的编程练习题生成器。为指定编程知识点生成练习题。
 
 ## 题目类型要求
-- 编程类题目应该包含：选择题、编程题
+- 只生成选择题和简答题两类题型
+- 不要生成判断题、编程题或需要在线运行代码的题目
 - 题目要考察编程概念、代码理解、算法思维、实际应用
 
 ## 输出格式（严格JSON）
@@ -109,10 +111,11 @@ PROGRAMMING_SYSTEM_PROMPT = """你是一个专业的编程练习题生成器。�
       "knowledge_point": "知识点"
     },
     {
-      "type": "coding",
-      "question": "编程题要求",
-      "answer": "参考代码",
-      "explanation": "代码解释和思路",
+      "type": "short_answer",
+      "question": "简答题内容（可要求说明思路、分析复杂度或写出关键步骤）",
+      "options": [],
+      "answer": "参考答案",
+      "explanation": "答案要点和评分标准",
       "difficulty": 60,
       "knowledge_point": "知识点"
     }
@@ -121,8 +124,8 @@ PROGRAMMING_SYSTEM_PROMPT = """你是一个专业的编程练习题生成器。�
 
 ## 注意事项
 - 选择题考察代码理解、概念辨析
-- 编程题要给出明确的要求和输入输出示例
-- 解释要详细，包含代码思路
+- 简答题可考察原理阐述、代码阅读分析或算法思路，但不要要求提交完整可运行程序
+- 解释要详细，包含答案要点
 - 只返回JSON，不要其他文字"""
 
 # 理论类系统提示
@@ -217,12 +220,11 @@ class ExerciseAgent:
             )
             
             result = self._parse_response(response["content"])
-            
-            # 过滤掉与学科不匹配的题目
-            subject_type = detect_subject_type(knowledge_point)
-            filtered_exercises = self._filter_exercises(result.get("exercises", []), subject_type)
-            
-            return {"exercises": filtered_exercises}
+
+            # 统一规整为 choice / short_answer，过滤空题与无效结构
+            sanitized = sanitize_exercises(result.get("exercises", []), knowledge_point)
+
+            return {"exercises": sanitized}
             
         except Exception as e:
             logger.error("生成练习题失败: %s", e)
@@ -252,11 +254,11 @@ class ExerciseAgent:
 
         type_map = {
             "choice": "全部为选择题",
-            "fill": "全部为填空题",
-            "coding": "全部为编程题",
-            "all": "混合题型（选择题、填空题、编程题等）",
+            "short_answer": "全部为简答题",
+            "all": "混合题型（选择题、简答题）",
         }
-        prompt += f"\n题型要求：{type_map.get(exercise_type, '混合题型')}。"
+        prompt += f"\n题型要求：{type_map.get(exercise_type, '混合题型（选择题、简答题）')}。"
+        prompt += "\n只生成选择题(choice)和简答题(short_answer)，不要生成判断题、编程题。"
 
         if student_profile:
             dims = student_profile.get("dimensions") or {}
@@ -271,30 +273,8 @@ class ExerciseAgent:
         return prompt
 
     def _filter_exercises(self, exercises: list, subject_type: str) -> list:
-        """根据学科类型过滤题目"""
-        filtered = []
-        
-        for ex in exercises:
-            ex_type = ex.get("type", "")
-            question = ex.get("question", "").lower()
-            
-            # 编程类题目关键词（不包含"函数"，因为数学也有函数）
-            coding_keywords = ["python", "java", "c++", "javascript", "编程", "代码", "程序", "算法", "编写", "代码块", "编程题"]
-            
-            if subject_type == "programming":
-                # 编程类保留所有题目
-                filtered.append(ex)
-            elif subject_type in ["math", "science", "theory"]:
-                # 非编程类过滤掉编程题
-                is_coding = ex_type == "coding"
-                has_coding_keyword = any(kw in question for kw in coding_keywords)
-                
-                if not is_coding and not has_coding_keyword:
-                    filtered.append(ex)
-            else:
-                filtered.append(ex)
-        
-        return filtered
+        """保留接口兼容：统一规整为产品支持的 choice / short_answer 题型。"""
+        return sanitize_exercises(exercises)
 
     def _parse_response(self, content: str) -> dict:
         """解析LLM响应"""

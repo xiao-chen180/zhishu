@@ -25,7 +25,7 @@ interface BankExercise {
 const TYPE_LABELS: Record<string, string> = {
   choice: '选择题', judge: '判断题', short_answer: '简答题', coding: '编程题',
 }
-const TYPE_KEYS = ['choice', 'judge', 'short_answer', 'coding']
+const TYPE_KEYS = ['choice', 'short_answer']
 
 function adminFetch(path: string, opts: RequestInit = {}) {
   const token = localStorage.getItem('zhishu_admin_token')
@@ -210,7 +210,7 @@ export default function AdminExercisesPage() {
   function openEdit(item: BankExercise) {
     setForm({
       question: item.question,
-      exercise_type: item.exercise_type,
+      exercise_type: TYPE_KEYS.includes(item.exercise_type) ? item.exercise_type : 'short_answer',
       options: item.options && item.options.length > 0 ? [...item.options, '', '', ''].slice(0, 4) : ['', '', '', ''],
       answer: item.answer,
       explanation: item.explanation || '',
@@ -390,7 +390,7 @@ export default function AdminExercisesPage() {
               )}
               <div>
                 <label style={{ fontSize: 12, color: 'var(--ink-2)', marginBottom: 4, display: 'block' }}>
-                  答案 {form.exercise_type === 'choice' ? '(选项字母，如 A)' : form.exercise_type === 'judge' ? '(true/false)' : ''}
+                  答案 {form.exercise_type === 'choice' ? '(选项字母，如 A)' : '(参考答案)'}
                 </label>
                 <input
                   className="admin-si"

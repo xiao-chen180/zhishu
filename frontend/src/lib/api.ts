@@ -261,7 +261,7 @@ export const exerciseApi = {
           knowledge_point, 
           count, 
           exercise_type,
-          types: types || ['choice', 'judge', 'short_answer']
+          types: types || ['choice', 'short_answer']
         }),
       }
     ),

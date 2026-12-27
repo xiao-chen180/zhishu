@@ -5,6 +5,7 @@ import { chatApi, profileApi, evaluationApi, type StudentProfile } from '@/lib/a
 import { getStudentId } from '@/lib/student'
 import { escapeHtml, extractAnswer } from '@/lib/utils'
 import { markdownToHtml } from '@/lib/markdown'
+import { parseAssistantMessage } from '@/lib/assistantContent'
 import { sanitizeHtml, sanitizeSvg } from '@/lib/sanitize'
 import { usePageTimer } from '@/hooks/usePageTimer'
 import Icon from '@/components/Icon'
@@ -158,50 +159,23 @@ export default function DuihuaPage() {
     try {
       const msgs = await chatApi.getMessages(sid)
       setMessages(msgs.map((m) => {
-        let content = m.content
-        // assistant 消息在 DB 里是 JSON，需要解析出 answer/final_response
         if (m.role === 'assistant') {
-          try {
-            const data = JSON.parse(content)
-            const inner = data.data || data
-            if (inner.answer) {
-              content = inner.answer
-            } else if (inner.final_response) {
-              content = inner.final_response
-            } else if (data.type === 'exercise' || inner.exercises) {
-              // exercise 意图：显示题目列表 + 跳转链接
-              const list = inner.exercises || []
-              let jumpLink = inner.jump_link || ''
-              if (jumpLink) {
-                jumpLink = jumpLink.replace(/\[([^\]]+)\]\(([^)]+)\)/, '<a href="$2" style="color:var(--brand);text-decoration:underline;font-weight:600">$1</a>')
-              }
-              content = `<p>📝 为你生成了 <strong>${list.length}</strong> 道练习题</p>`
-              if (jumpLink) {
-                content += `<p style="margin-top:12px;padding:10px;background:var(--brand-soft);border-radius:6px;border:1px solid var(--brand)">${jumpLink}</p>`
-              }
-              return { role: m.role as 'user' | 'assistant', content, rendered: true }
-            } else if (data.type === 'document' || inner.knowledge) {
-              // document 意图：显示知识内容
-              content = inner.knowledge || JSON.stringify(inner)
-            } else if (data.type === 'mindmap' || inner.mermaid_code) {
-              // mindmap 意图：显示思维导图
-              content = `🧠 思维导图\n\n${inner.mermaid_code || inner.mermaid || ''}`
-            } else if (data.type === 'path' || inner.nodes) {
-              // path 意图：显示路径信息
-              content = `📚 学习路径：${inner.title || ''}\n\n共 ${inner.nodes?.length || 0} 个知识点`
-            } else {
-              // 其他类型：显示 JSON 字符串
-              content = JSON.stringify(inner, null, 2)
+          const parsed = parseAssistantMessage(m.content)
+          if (parsed.kind === 'exercise') {
+            let jumpLink = parsed.jumpLink || ''
+            if (jumpLink) {
+              jumpLink = jumpLink.replace(/\[([^\]]+)\]\(([^)]+)\)/, '<a href="$2" style="color:var(--brand);text-decoration:underline;font-weight:600">$1</a>')
             }
-          } catch {
-            // JSON 解析失败（截断/格式异常），尝试从纯文本中提取可读内容
-            content = content.replace(/<think>[\s\S]*?<\/think>/g, '').trim()
+            let content = `<p>📝 为你生成了 <strong>${parsed.exerciseCount ?? 0}</strong> 道练习题</p>`
+            if (jumpLink) {
+              content += `<p style="margin-top:12px;padding:10px;background:var(--brand-soft);border-radius:6px;border:1px solid var(--brand)">${jumpLink}</p>`
+            }
+            return { role: m.role as 'user' | 'assistant', content, rendered: true }
           }
-          // 统一 strip <think> 标签残留
-          content = content.replace(/<think>[\s\S]*?<\/think>/g, '').replace(/<\/?think>/g, '').trim()
+          return { role: m.role as 'user' | 'assistant', content: parsed.content, rendered: false }
         }
         // rendered 始终 false → 让渲染代码统一走 markdownToHtml
-        return { role: m.role as 'user' | 'assistant', content, rendered: false }
+        return { role: m.role as 'user' | 'assistant', content: m.content, rendered: false }
       }))
       // 消息加载完成后，延迟滚动到底部
       setTimeout(() => {
