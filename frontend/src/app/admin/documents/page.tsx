@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect } from 'react'
 import { useAdmin } from '@/lib/admin/context'
 import { AdminCheckbox, BatchDeleteBar, useSelection } from '@/lib/admin/components'
 import { adminApi, type AdminDocument } from '@/lib/api'
@@ -12,6 +12,7 @@ export default function DocumentsPage() {
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
+  const [totalChunks, setTotalChunks] = useState(0)
 
   async function load(p = 1, q = '') {
     setLoading(true)
@@ -19,6 +20,7 @@ export default function DocumentsPage() {
       const res = await adminApi.getDocuments(p, 20, q || undefined)
       setList(res.items)
       setTotal(res.total)
+      setTotalChunks(res.total_chunks || 0)
       setPage(res.page)
     } catch {
       showToast('加载失败')
@@ -29,15 +31,19 @@ export default function DocumentsPage() {
 
   useEffect(() => { load() }, [])
 
-  const totalChunks = useMemo(() => list.reduce((s, x) => s + x.chunk_count, 0), [list])
-
   const sel = useSelection(list)
 
-  function batchDelete() {
+  async function batchDelete() {
     if (sel.selectedCount === 0) return
-    if (!window.confirm(`确认删除选中的 ${sel.selectedCount} 份文档？`)) return
-    showToast('后端暂不支持删除文档')
+    const files = list.filter((d) => sel.selected.has(d.id)).map((d) => d.source_file)
+    if (!files.length) return
+    if (!window.confirm(`确认删除选中的 ${files.length} 份文档及其全部分块？此操作不可恢复！`)) return
+    const results = await Promise.allSettled(files.map((f) => adminApi.deleteDocument(f)))
+    const ok = results.filter((r) => r.status === 'fulfilled').length
+    const failed = results.length - ok
+    showToast(failed === 0 ? `已删除 ${ok} 份文档` : `删除完成：${ok} 成功，${failed} 失败`)
     sel.clear()
+    load(1, search)
   }
 
   return (

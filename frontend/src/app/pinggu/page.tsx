@@ -220,6 +220,9 @@ export default function PingguPage() {
   const displayTopicAccuracy = useMemo(() => deriveTopicAccuracy(evalReport), [evalReport])
   const [evalLoading, setEvalLoading] = useState(true)
   const [lastGeneratedAt, setLastGeneratedAt] = useState<string | null>(null)
+  const [recordTotal, setRecordTotal] = useState(0)
+  const [recordsLoading, setRecordsLoading] = useState(true)
+  const [records, setRecords] = useState<Array<{ time: string; icon: string; bg: string; color: string; text: string; score?: string }>>([])
 
   // 记录页面停留时间
   usePageTimer('evaluation')
@@ -290,6 +293,97 @@ export default function PingguPage() {
     }
   }, [])
 
+  // 学习记录明细：按时间范围从后端分页拉取真实记录
+  useEffect(() => {
+    const sid = getStudentId()
+    if (!sid) { setRecords([]); setRecordTotal(0); setRecordsLoading(false); return }
+    const daysMap: Record<string, number> = { day: 1, week: 7, month: 30, all: 0 }
+    let cancelled = false
+    setRecordsLoading(true)
+    evaluationApi.getRecords(sid, { days: daysMap[timePeriod] ?? 7, page: recordPage, page_size: recordsPerPage })
+      .then((res) => {
+        if (cancelled) return
+        const icons: Record<string, string> = { study: '⏱', exercise: '✎', chat: '💬', resource: '📄', path: '🗺', profile: '🧭' }
+        setRecords((res.items || []).map((r) => {
+          const t = r.created_at ? new Date(r.created_at) : null
+          const time = t && !isNaN(t.getTime())
+            ? t.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+            : '—'
+          let text = r.title || '学习活动'
+          if (r.knowledge_point) text += `：${r.knowledge_point}`
+          if (r.duration_seconds && r.duration_seconds > 0) {
+            text += r.duration_seconds >= 60 ? ` · ${Math.round(r.duration_seconds / 60)} 分钟` : ` · ${r.duration_seconds} 秒`
+          }
+          return {
+            time,
+            icon: icons[r.action_type] || '•',
+            bg: `${r.color || '#6366F1'}1A`,
+            color: r.color || '#6366F1',
+            text,
+            score: r.score != null ? String(Math.round(r.score)) : undefined,
+          }
+        }))
+        setRecordTotal(res.total || 0)
+      })
+      .catch((err) => {
+        console.error('[pinggu] getRecords 失败:', err)
+        if (!cancelled) { setRecords([]); setRecordTotal(0) }
+      })
+      .finally(() => { if (!cancelled) setRecordsLoading(false) })
+    return () => { cancelled = true }
+  }, [timePeriod, recordPage])
+
+  const exportReport = () => {
+    if (!evalReport) {
+      showToast('暂无可导出的评估报告')
+      return
+    }
+    const r = evalReport
+    const lines: string[] = []
+    lines.push('# 智枢（SmartHub）学习评估报告', '')
+    lines.push(`- 生成时间：${r.generated_at ? new Date(r.generated_at).toLocaleString('zh-CN', { hour12: false }) : '—'}`)
+    lines.push(`- 综合得分：${r.overall_score}`)
+    lines.push(`- 练习次数：${r.summary?.total_exercises ?? 0} · 平均分：${r.summary?.avg_score ?? 0}`)
+    lines.push(`- 学习行为：${r.summary?.total_actions ?? 0} 次 · 学习时长：${r.summary?.total_duration_minutes ?? 0} 分钟`, '')
+    if (r.report?.overall_evaluation) {
+      lines.push('## 总体评价', '', r.report.overall_evaluation, '')
+    }
+    if (r.report?.strengths?.length) {
+      lines.push('## 优势领域', '')
+      for (const x of r.report.strengths) lines.push(`- **${x.name}**（${x.mastery}%）：${x.description || ''}`)
+      lines.push('')
+    }
+    if (r.report?.weak_points?.length) {
+      lines.push('## 待提升领域', '')
+      for (const x of r.report.weak_points) lines.push(`- **${x.name}**（${x.mastery}%）：${x.description || ''}`)
+      lines.push('')
+    }
+    const km = Object.entries(r.knowledge_mastery || {})
+    if (km.length) {
+      lines.push('## 知识点掌握', '', '| 知识点 | 平均分 | 练习次数 |', '|---|---|---|')
+      for (const [name, info] of km) lines.push(`| ${name} | ${Math.round(info.avg_score)} | ${info.attempt_count} |`)
+      lines.push('')
+    }
+    const recs = r.recommendations?.length ? r.recommendations : (r.report?.recommendations || [])
+    if (recs?.length) {
+      lines.push('## 学习建议', '')
+      for (const x of recs) lines.push(`- ${x}`)
+      lines.push('')
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    const d = new Date()
+    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`
+    a.href = url
+    a.download = `智枢学习评估报告_${stamp}.md`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+    showToast('评估报告已导出')
+  }
+
   const askAi = async () => {
     if (!askInput.trim() || askLoading) return
     setAskLoading(true)
@@ -346,11 +440,9 @@ export default function PingguPage() {
     }
   }, [evalReport?.overall_score])
 
-  // Records pagination - 暂时移除硬编码记录
-  const records: Array<{ time: string; icon: string; bg: string; color: string; text: string; score?: string }> = []
-  const totalPages = Math.ceil(records.length / recordsPerPage)
-  const start = (recordPage - 1) * recordsPerPage
-  const pageRecords = records.slice(start, start + recordsPerPage)
+  // Records pagination（records / recordTotal 来自 /evaluation/records 接口）
+  const totalPages = Math.max(1, Math.ceil(recordTotal / recordsPerPage))
+  const pageRecords = records
 
   const level = currentScore >= 85 ? '优秀' : currentScore >= 70 ? '良好' : currentScore >= 55 ? '中等' : '需加强'
   const circ = 414.7
@@ -364,13 +456,13 @@ export default function PingguPage() {
             <button
               key={t}
               className={`tf-btn${timePeriod === t ? ' active' : ''}`}
-              onClick={() => setTimePeriod(t)}
+              onClick={() => { setTimePeriod(t); setRecordPage(1) }}
             >
               {t === 'day' ? '今日' : t === 'week' ? '本周' : t === 'month' ? '本月' : '全部'}
             </button>
           ))}
         </div>
-        <button className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={() => showToast('评估报告 PDF 导出中...')}>
+        <button className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={exportReport}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="12" height="12">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
             <polyline points="7 10 12 15 17 10" />
@@ -597,7 +689,7 @@ export default function PingguPage() {
         <div className="card">
           <div className="card-hd">
             <h3>知识点掌握度</h3>
-            <button className="btn btn-sm" onClick={() => showToast('跳转到练习题库')}>去练习</button>
+            <button className="btn btn-sm" onClick={() => { window.location.href = '/tiku' }}>去练习</button>
           </div>
           <div className="card-bd" style={{ padding: '0 0 4px' }}>
             <table className="km-table">
@@ -625,12 +717,16 @@ export default function PingguPage() {
       <div className="card">
         <div className="card-hd">
           <h3>学习记录明细</h3>
-          <span className="tag tag-dark">{records.length} 条记录</span>
+          <span className="tag tag-dark">{recordTotal} 条记录</span>
         </div>
         <div className="card-bd">
-          {records.length === 0 ? (
+          {recordsLoading ? (
             <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-3)' }}>
-              暂无学习记录
+              正在加载学习记录...
+            </div>
+          ) : records.length === 0 ? (
+            <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-3)' }}>
+              该时间范围内暂无学习记录
             </div>
           ) : (
             <>

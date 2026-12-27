@@ -198,7 +198,8 @@ export default function LoginPage() {
 
   function quickLogin(method: 'wechat' | 'campus') {
     const labels: Record<string, string> = { wechat: '微信', campus: '校园统一认证' }
-    showAlert('info', `正在跳转到${labels[method]}登录页面...`)
+    // 暂未接入第三方登录，明确提示而不是假装跳转
+    showAlert('info', `${labels[method]}登录暂未开放，请使用学号 + 密码登录`)
   }
 
   function goToApp() {
@@ -227,7 +228,7 @@ export default function LoginPage() {
             </h1>
 
             <p className="brand-desc">
-              7 个专业智能体协同工作，基于你的学习画像动态生成个性化学习资源、路径与评估，让每一次学习都精准高效。
+              15 个专业智能体协同工作，基于你的学习画像动态生成个性化学习资源、路径与评估，让每一次学习都精准高效。
             </p>
           </div>
 
@@ -240,7 +241,7 @@ export default function LoginPage() {
                 </svg>
               </div>
               <div className="feat-text">
-                <div className="feat-title">六维学习画像</div>
+                <div className="feat-title">七维学习画像</div>
                 <div className="feat-desc">知识掌握 · 学习风格 · 认知水平 · 兴趣偏好 · 薄弱环节 · 学习节奏</div>
               </div>
             </div>
@@ -276,7 +277,7 @@ export default function LoginPage() {
             <span className="tech-tag">Next.js</span>
             <span className="tech-tag">LangGraph</span>
             <span className="tech-tag">PostgreSQL</span>
-            <span className="tech-tag">MiMo v2.5</span>
+            <span className="tech-tag">MiMo v2.6 Flash</span>
           </div>
         </div>
 

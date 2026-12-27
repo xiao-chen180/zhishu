@@ -103,13 +103,15 @@ class LearningPathAgent:
                     elif "prerequisites" not in node:
                         node["prerequisites"] = [f"node_{i}"]
                 
+                path_data["degraded"] = False
                 return path_data
-            
-            # 如果AI生成失败，使用默认路径
+
+            # 如果AI生成失败，使用默认路径（明确标记降级，前端会提示用户）
+            logger.warning("[learning_path] AI 返回无有效节点，降级为内置模板路径: %s", target_knowledge)
             return self._get_default_path(target_knowledge)
-            
+
         except Exception as e:
-            logger.error("生成学习路径失败: %s", e)
+            logger.error("生成学习路径失败，降级为内置模板路径: %s", e)
             return self._get_default_path(target_knowledge)
 
     def _get_default_path(self, target_knowledge: str) -> Dict[str, Any]:
@@ -136,7 +138,8 @@ class LearningPathAgent:
         return {
             "name": f"{target_knowledge}学习路径",
             "description": f"系统学习{target_knowledge}的完整路径",
-            "nodes": nodes
+            "nodes": nodes,
+            "degraded": True,
         }
 
     def _get_math_nodes(self) -> List[Dict[str, Any]]:

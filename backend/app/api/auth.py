@@ -333,11 +333,39 @@ async def update_me(
     if req.name:
         user.name = req.name
     user.email = req.email.strip() or None
-    if req.major:
-        user.major = req.major
-    if req.grade:
-        user.grade = req.grade
+    if req.major is not None:
+        user.major = req.major.strip() or None
+    if req.grade is not None:
+        user.grade = req.grade.strip() or None
     user.updated_at = datetime.now(timezone.utc)
+
+    # 同步专业/年级到画像 background（画像页「学习背景」读取的是 student_profiles.background）
+    if req.major is not None or req.grade is not None:
+        from app.models.student_profile import StudentProfile
+        from sqlalchemy.orm.attributes import flag_modified
+        prof_res = await db.execute(select(StudentProfile).where(StudentProfile.student_id == user.id))
+        profile = prof_res.scalar_one_or_none()
+        if profile:
+            bg = dict(profile.background or {})
+            if user.major:
+                bg["major"] = user.major
+            else:
+                bg.pop("major", None)
+            if user.grade:
+                bg["grade"] = user.grade
+            else:
+                bg.pop("grade", None)
+            profile.background = bg
+            flag_modified(profile, "background")
+        else:
+            bg = {}
+            if user.major:
+                bg["major"] = user.major
+            if user.grade:
+                bg["grade"] = user.grade
+            if bg:
+                db.add(StudentProfile(student_id=user.id, dimensions={}, background=bg, assessment_status="pending"))
+
     await db.commit()
     await db.refresh(user)
     return _to_dto(user)

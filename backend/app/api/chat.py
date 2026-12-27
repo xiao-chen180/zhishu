@@ -27,6 +27,93 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
+def _extract_knowledge_point(message: str) -> str:
+    """从出题/学习类自然语言请求中提取知识点（避免把“3 道”“练习题”带进知识点）"""
+    text = (message or "").strip()
+    if not text:
+        return ""
+    patterns = [
+        r"关于\s*[「『\"']?([^」』\"']{2,40}?)[」』\"']?\s*的?\s*(?:练习题|题目|题|选择题|简答题|测试题|练习)",
+        r"(?:练习题|题目|选择题|简答题|测试题|练习)\s*[：:]\s*[「『\"']?([^」』\"']{2,40})",
+    ]
+    for pat in patterns:
+        m = re.search(pat, text)
+        if m:
+            kp = m.group(1).strip(" 的，。?？")
+            kp = re.sub(r"^\d+\s*道\s*", "", kp).strip()
+            if len(kp) >= 2:
+                return kp
+    kp = text
+    kp = re.sub(r"^(请|帮我|帮忙|给我|给我想?|给我出|帮我出|我想学|我想)\s*", "", kp)
+    kp = re.sub(r"^(讲解|解释|说明|介绍|生成|出|写|做|画|规划)(一下|一个|个|份|几道|道)?\s*", "", kp)
+    kp = re.sub(r"^\d+\s*(道|个|题)\s*", "", kp)
+    kp = re.sub(r"^(关于|有关)\s*", "", kp)
+    kp = re.sub(r"\s*(的)?\s*(练习题|练习|题目|题|选择题|简答题|测试题|思维导图|知识点|相关内容|相关知识)\s*$", "", kp)
+    kp = kp.strip(" 的，。?？")
+    return kp or text[:50]
+
+
+def _extract_exercises_result(text: str) -> dict:
+    """从 LLM 原始输出稳健提取 {"exercises": [...]}：兼容无分隔线 / 带说明文字 / 代码块围栏"""
+    decoder = json.JSONDecoder()
+    candidates = []
+    if "---JSON_DATA---" in text:
+        candidates.append(text.split("---JSON_DATA---", 1)[1])
+    candidates.append(text)
+    for cand in candidates:
+        for m in reversed(list(re.finditer(r"\{", cand))):
+            try:
+                obj, _ = decoder.raw_decode(cand, m.start())
+            except Exception:
+                continue
+            if isinstance(obj, dict) and isinstance(obj.get("exercises"), list):
+                return obj
+    parsed = parse_json_response(text, {"exercises": []})
+    if isinstance(parsed, dict) and isinstance(parsed.get("exercises"), list):
+        return parsed
+    return {"exercises": []}
+
+
+def _sanitize_exercises(exercises, kp: str) -> list[dict]:
+    """规整题目字段：只保留 choice / short_answer，过滤空题与无效结构"""
+    out: list[dict] = []
+    for ex in exercises if isinstance(exercises, list) else []:
+        if not isinstance(ex, dict):
+            continue
+        q = str(ex.get("question") or "").strip()
+        if not q:
+            continue
+        ex_type = str(ex.get("type") or ex.get("exercise_type") or "choice").strip()
+        if ex_type == "judge":
+            ex_type = "short_answer"
+        if ex_type not in ("choice", "short_answer"):
+            continue
+        options = ex.get("options") if isinstance(ex.get("options"), list) else []
+        if ex_type == "choice":
+            options = [str(o).strip() for o in options if str(o).strip()]
+            if len(options) < 2:
+                ex_type = "short_answer"
+        if ex_type != "choice":
+            options = []
+        answer = ex.get("answer")
+        if isinstance(answer, list):
+            answer = "；".join(str(a) for a in answer)
+        try:
+            difficulty = max(0, min(100, int(float(ex.get("difficulty", 50)))))
+        except (TypeError, ValueError):
+            difficulty = 50
+        out.append({
+            "type": ex_type,
+            "question": q,
+            "options": options,
+            "answer": str(answer or "").strip(),
+            "explanation": str(ex.get("explanation") or "").strip(),
+            "difficulty": difficulty,
+            "knowledge_point": str(ex.get("knowledge_point") or kp or "").strip() or kp,
+        })
+    return out
+
+
 # 流式专用 system prompt — 让 LLM 先输出人类可读文本，末尾跟 JSON
 STREAM_EXERCISE_SYSTEM = """你是一个练习题生成器。请按以下两部分输出：
 
@@ -300,32 +387,34 @@ async def _handle_single_agent_stream(
         # 练习题：dual-format 流式
         yield f"data: {json.dumps({'type': 'progress', 'progress': 0.3, 'message': '正在生成练习题...'}, ensure_ascii=False)}\n\n"
 
-        # 解析数量参数
+        kp = _extract_knowledge_point(last_msg) or kp
+        # 解析数量参数（限制 1-20 道，避免异常数字）
         count_match = re.search(r"(\d+)\s*道", last_msg)
         count = int(count_match.group(1)) if count_match else 5
+        count = max(1, min(count, 20))
 
         prompt = exercise_agent._build_prompt(kp, student_profile, "all", count)
-        prompt = prompt.replace("请返回 JSON 格式。只返回 JSON。", "请先输出人类可读的完整题目内容，末尾再输出 JSON 数据。")
+        prompt += "\n只生成选择题(choice)和简答题(short_answer)，不要生成判断题、编程题。"
 
-        STREAM_EXERCISE_SYSTEM = """你是一个练习题生成器。请按以下两部分输出：
+        STREAM_EXERCISE_SYSTEM = """你是一个练习题生成器。请输出两部分：
 
-前半部分：markdown 格式的人类可读内容（用户直接阅读）
+第一部分：markdown 格式的人类可读内容（用户直接阅读）
 📝 为你生成了 N 道关于「知识点」的练习题：
 
 **1.** 【题型】题目内容（含选项、答案、解析、难度）
 
 ---JSON_DATA---
-后半部分：与前半部分内容一致的 JSON 数据
+第二部分：与第一部分内容一致的纯 JSON 数据（不要代码块围栏）
 {"exercises": [{"type":"choice","question":"...","options":["A. ...","B. ..."],"answer":"B","explanation":"...","difficulty":50,"knowledge_point":"..."}]}
 
 规则：
-- type 必须是：choice(选择题)、judge(判断题)、short_answer(简答题)、coding(编程题)
-- 选择题 answer 必须是选项字母 A/B/C/D
-- 只输出以上内容，不要额外文字"""
+- type 只能是 choice(选择题) 或 short_answer(简答题)
+- 选择题必须同时有 options（至少 2 个）和 answer（选项字母 A/B/C/D）
+- 简答题 options 为 []，answer 为参考答案
+- ---JSON_DATA--- 分隔线必须原样输出，其后只能有 JSON
+- knowledge_point 填 {{KP}}，只输出以上内容""".replace("{{KP}}", kp)
 
         stream_text = ""
-        sep = "---JSON_DATA---"
-        sep_found = False
         async for token in get_llm_client().chat_stream(
             messages=[{"role": "user", "content": prompt}],
             system=STREAM_EXERCISE_SYSTEM,
@@ -333,18 +422,40 @@ async def _handle_single_agent_stream(
             temperature=0.7,
         ):
             stream_text += token
-            if sep in stream_text:
-                sep_found = True
             # exercise 意图不推送 token 内容，只在完成后显示题目列表
 
-        # 解析 JSON
-        if sep in stream_text:
-            json_part = stream_text.split(sep, 1)[1].strip()
-            from app.services.json_parser import parse_json_response
-            result = parse_json_response(json_part, {"exercises": []})
-        else:
-            result = exercise_agent._parse_response(stream_text)
+        raw_result = _extract_exercises_result(stream_text)
+        exercises = _sanitize_exercises(raw_result.get("exercises", []), kp)
 
+        # 保存到公共题库并回填 exercise_id，便于 /tiku 作答、错题本收录
+        if exercises:
+            from app.core.database import async_session
+            from app.models.exercise_bank import ExerciseBank
+            try:
+                async with async_session() as save_db:
+                    for ex in exercises:
+                        bank_item = ExerciseBank(
+                            question=ex["question"],
+                            exercise_type=ex["type"],
+                            options=ex.get("options") or None,
+                            answer=ex.get("answer", ""),
+                            explanation=ex.get("explanation", ""),
+                            difficulty=ex.get("difficulty", 50),
+                            knowledge_point=ex.get("knowledge_point") or kp,
+                            source="ai",
+                            created_by=uuid.UUID(student_id),
+                        )
+                        save_db.add(bank_item)
+                        await save_db.flush()
+                        ex["exercise_id"] = str(bank_item.id)
+                    await save_db.commit()
+            except Exception as save_err:
+                logger.warning("[chat/exercise] 保存练习题到题库失败: %s", save_err)
+
+        result = {"exercises": exercises}
+        if exercises:
+            from urllib.parse import quote
+            result["jump_link"] = f"[👉 点击前往题库作答](/tiku?kp={quote(kp)})"
         result_data = {"type": "exercise", "data": result}
 
     elif intent == "audio":

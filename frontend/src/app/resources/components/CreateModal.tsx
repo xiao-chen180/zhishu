@@ -111,15 +111,42 @@ function AICreatePanel({ onCreated, onClose }: { onCreated: (r: ResourceItem) =>
         message: msg,
         conversation_history: messages,
       })
+      if (!res.ok) {
+        let detail = ''
+        try {
+          const j = await res.json()
+          detail = j?.detail || j?.message || ''
+        } catch { /* ignore */ }
+        throw new Error(detail || `生成失败（HTTP ${res.status}）`)
+      }
 
       const reader = res.body?.getReader()
-      if (!reader) throw new Error('No reader')
+      if (!reader) throw new Error('生成失败：服务未返回内容')
 
       const decoder = new TextDecoder()
       let buffer = ''
       let assistantContent = ''
+      let gotResult = false
+      let gotError = false
 
       setMessages(prev => [...prev, { role: 'assistant', content: '', timestamp: Date.now() }])
+
+      // 统一在对话流中展示错误提示
+      const pushError = (text: string) => {
+        gotError = true
+        setShowProgress(false)
+        setStreaming(false)
+        setStatus('')
+        setMessages(prev => {
+          const arr = [...prev]
+          if (arr[arr.length - 1]?.role === 'assistant') {
+            arr[arr.length - 1] = { ...arr[arr.length - 1], content: `❌ ${text}` }
+          } else {
+            arr.push({ role: 'assistant', content: `❌ ${text}`, timestamp: Date.now() })
+          }
+          return arr
+        })
+      }
 
       while (true) {
         const { done, value } = await reader.read()
@@ -150,7 +177,11 @@ function AICreatePanel({ onCreated, onClose }: { onCreated: (r: ResourceItem) =>
               if (evt.message) setStatus(evt.message)
               if (evt.step) setCurrentStep(evt.step)
             }
+            if (evt.type === 'error') {
+              pushError(evt.message || '资源生成失败，请稍后重试')
+            }
             if (evt.type === 'result' && evt.data) {
+              gotResult = true
               setGeneratedResource(evt.data)
               setShowProgress(false)
               setStreaming(false)
@@ -163,15 +194,24 @@ function AICreatePanel({ onCreated, onClose }: { onCreated: (r: ResourceItem) =>
           } catch {}
         }
       }
+      // 流正常结束但既没有结果也没有错误（例如服务端异常中断）时也要提示
+      if (!gotResult && !gotError) {
+        pushError(assistantContent ? '生成中断，请重试' : '资源生成失败，未收到结果，请重试')
+      }
     } catch (err: any) {
+      const msgText = err?.message || '生成失败'
+      setShowProgress(false)
+      setStreaming(false)
+      setStatus('')
       setMessages(prev => {
         const arr = [...prev]
         if (arr[arr.length - 1]?.role === 'assistant') {
-          arr[arr.length - 1] = { ...arr[arr.length - 1], content: `❌ ${err.message || '生成失败'}` }
+          arr[arr.length - 1] = { ...arr[arr.length - 1], content: `❌ ${msgText}` }
+        } else {
+          arr.push({ role: 'assistant', content: `❌ ${msgText}`, timestamp: Date.now() })
         }
         return arr
       })
-      setShowProgress(false)
     } finally {
       setStreaming(false)
       setStatus('')

@@ -295,13 +295,20 @@ export default function StudyPage() {
     const intervalSec = INTERVAL_SEC[difficulty]
     const focusedCount = focusCountRef.current
     const distractedCnt = distractedCountRef.current
-    const absentCount = patrolHistoryRef.current.filter(p => p.label === 'absent').length
+    const patrolRecords = patrolHistoryRef.current
+    const absentCount = patrolRecords.filter(p => p.label === 'absent').length
 
-    // 专注时长：focus 段累计 + 末尾 focus 状态延续到结束的估算
-    let focusSeconds = focusSecondsRef.current
-    const lastRec = patrolHistoryRef.current.at(-1)
+    // 实际自习时长（提前结束时按真实经过时间入账，而不是按计划时长）
     const elapsedTotal = Math.floor((Date.now() - startedAtRef.current) / 1000)
-    if (lastRec?.label === 'focus') {
+    const actualMinutes = completed ? duration : Math.max(1, Math.round(elapsedTotal / 60))
+
+    // 专注时长：未开摄像头 / 尚无巡查记录时，整段自习都计为专注；
+    // 摄像头开启时按巡查标签累计，末尾 focus 状态延续到结束
+    let focusSeconds = focusSecondsRef.current
+    const lastRec = patrolRecords.at(-1)
+    if (patrolRecords.length === 0) {
+      focusSeconds = elapsedTotal
+    } else if (lastRec?.label === 'focus') {
       focusSeconds += Math.max(0, elapsedTotal - lastRec.elapsed)
     }
 
@@ -323,16 +330,18 @@ export default function StudyPage() {
           longest_focus_streak_seconds: longestFocusStreakRef.current,
           longest_distracted_streak_seconds: longestDistractedStreakRef.current,
           completed,
-          duration_minutes: duration,
+          duration_minutes: actualMinutes,
+          elapsed_seconds: elapsedTotal,
+          planned_minutes: duration,
           camera_enabled: cameraEnabled,
         },
       })
-      // 规则引擎：学习时长 → 记忆力 + 专注力
-      profileApi.updateBehavior({ study_duration: duration })
+      // 规则引擎：学习时长 → 记忆力 + 专注力（按实际时长）
+      profileApi.updateBehavior({ study_duration: actualMinutes })
         .catch(err => console.error('[zixi] updateBehavior 失败:', err))
       // AI Agent 分析学习行为并更新画像
       profileApi.analyzeBehavior('study', {
-        duration_minutes: duration,
+        duration_minutes: actualMinutes,
         focused_seconds: focusSeconds,
         patrol_count: patrolHistoryRef.current.length,
         focused_count: focusedCount,
@@ -342,7 +351,7 @@ export default function StudyPage() {
     }
 
     setReport({
-      durationMinutes: duration,
+      durationMinutes: actualMinutes,
       patrolCount: patrolHistoryRef.current.length,
       focusCount: focusedCount,
       distractedCount: distractedCnt,

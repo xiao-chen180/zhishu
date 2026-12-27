@@ -17,6 +17,7 @@ from app.models.student_profile import StudentProfile
 from app.agents.initial_assessment_agent import initial_assessment_agent
 from app.agents.behavior_analysis_agent import behavior_analysis_agent
 from app.services.profile_service import apply_rule_updates, merge_and_save_assessment
+from app.core.profile_dimensions import normalize_dimensions
 from sqlalchemy.orm.attributes import flag_modified
 
 logger = logging.getLogger(__name__)
@@ -144,7 +145,7 @@ async def get_my_profile(
             "assessment_status": "pending",
         }
 
-    dims = profile.dimensions or {}
+    dims = normalize_dimensions(profile.dimensions or {})
     all_dims = ["comprehension", "memory", "application", "imagination", "focus", "knowledge_base", "learning_goal"]
     scores = {}
     confidences = {}

@@ -84,6 +84,27 @@ export default function PathDetailPage() {
           </a>
         </div>
 
+        {/* ═══ DEGRADED NOTICE：AI 不可用时的内置模板路径提示 ═══ */}
+        {path.degraded && (
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14,
+            padding: '12px 16px', borderRadius: 10,
+            background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.35)',
+            color: '#92400E', fontSize: 13, lineHeight: 1.6,
+          }}>
+            <span style={{ fontSize: 16 }}>⚠️</span>
+            <span style={{ flex: 1 }}>
+              AI 服务暂时不可用，当前展示的是<strong>内置通用模板路径</strong>，并非针对该主题的个性化拆分。可稍后返回首页重新生成。
+            </span>
+            <button
+              onClick={() => router.push('/plan')}
+              style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid rgba(146,64,14,0.35)', background: '#fff', color: '#92400E', fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap' }}
+            >
+              重新生成
+            </button>
+          </div>
+        )}
+
         {/* ═══ PATH HEADER ═══ */}
         <div className="path-header">
           {/* 区块①：图标 + 完整标题 */}

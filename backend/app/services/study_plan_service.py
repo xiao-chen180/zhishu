@@ -333,6 +333,7 @@ class StudyPlanService:
             
             # 保存路径
             path_name = path_data.get("name", f"{target_knowledge}学习路径")
+            degraded = bool(path_data.get("degraded", False))
             path = LearningPath(
                 id=uuid.uuid4(),
                 student_id=uuid.UUID(student_id),
@@ -341,16 +342,17 @@ class StudyPlanService:
                 description=path_data.get("description", ""),
                 nodes=path_data.get("nodes", []),
                 status="active",
-                ai_generated={"generated_by": "learning_path_agent"}
+                ai_generated={"generated_by": "learning_path_agent", "degraded": degraded}
             )
             db.add(path)
             await db.commit()
-            
+
             return {
                 "id": str(path.id),
                 "name": path.name,
                 "description": path.description,
                 "nodes": path.nodes,
+                "degraded": degraded,
                 "created_at": path.created_at.isoformat() if path.created_at else None
             }
             
@@ -380,6 +382,7 @@ class StudyPlanService:
                     "description": path.description,
                     "nodes": path.nodes,
                     "status": path.status,
+                    "degraded": bool((path.ai_generated or {}).get("degraded", False)) if isinstance(path.ai_generated, dict) else False,
                     "created_at": path.created_at.isoformat() if path.created_at else None
                 }
                 for path in paths

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
 import { exerciseApi, evaluationApi, profileApi, wrongQuestionsApi, scoreApi } from '@/lib/api'
 import { getStudentId } from '@/lib/student'
 import { markdownToHtml } from '@/lib/markdown'
@@ -261,6 +261,12 @@ export default function TikuPage() {
   const hiddenFiltered = exercises.filter((e) => !hiddenIds.has(e.exercise_id))
   const visibleExercises = showHidden ? exercises : hiddenFiltered
   const filtered = visibleExercises.filter((e) => tab === 'all' || e.type === tab)
+
+  // 题型筛选按钮只展示题池里实际存在的题型，避免出现永远为空的残留项
+  const availableTabs = useMemo(() => {
+    const order = ['choice', 'judge', 'short_answer', 'coding'] as const
+    return ['all', ...order.filter((t) => exercises.some((e) => e.type === t))]
+  }, [exercises])
   const hiddenCount = exercises.length - hiddenFiltered.length
 
   // Stats
@@ -669,7 +675,7 @@ export default function TikuPage() {
         <div className="ex-main">
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
             <div className="ex-tabs">
-              {(['all', 'choice', 'judge', 'short_answer', 'coding'] as const).map((t) => (
+              {availableTabs.map((t) => (
                 <button
                   key={t}
                   className={`ex-tab${tab === t ? ' active' : ''}`}

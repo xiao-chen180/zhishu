@@ -54,7 +54,7 @@ export default function AdminDashboardPage() {
     Promise.all([
       adminApi.getStats().then(setStats).catch(err => console.error('[admin] getStats 失败:', err)),
       adminApi.getTrends(7).then(setTrends).catch(err => console.error('[admin] getTrends 失败:', err)),
-      adminApi.getUsers(1, 5).then((d) => setUsers(d.items)).catch(err => console.error('[admin] getUsers 失败:', err)),
+      adminApi.getUsers(1, 5, undefined, undefined, 'last_login').then((d) => setUsers(d.items)).catch(err => console.error('[admin] getUsers 失败:', err)),
     ]).finally(() => setLoading(false))
   }, [router])
 
@@ -93,7 +93,7 @@ export default function AdminDashboardPage() {
               </div>
             </div>
             <div className="admin-st-v" style={{ color: 'var(--success)' }}>{stats.total_exercises.toLocaleString()}</div>
-            <div className="admin-st-s">知识库 {stats.total_documents}</div>
+            <div className="admin-st-s">知识库 {stats.total_documents} 篇</div>
           </div>
 
           <div className="admin-st">
@@ -106,7 +106,7 @@ export default function AdminDashboardPage() {
               </div>
             </div>
             <div className="admin-st-v" style={{ color: 'var(--purple)' }}>{stats.today_active}</div>
-            <div className="admin-st-s">对话 {stats.total_chats}</div>
+            <div className="admin-st-s">今日学习人数 · 累计对话 {stats.total_chats} 场</div>
           </div>
         </div>
       )}
@@ -139,7 +139,7 @@ export default function AdminDashboardPage() {
                   <tr key={u.id}>
                     <td><code style={{ fontSize: 11 }}>{u.student_no}</code></td>
                     <td style={{ fontWeight: 500 }}>{u.name}</td>
-                    <td style={{ fontSize: 11.5, color: u.role === 'admin' ? 'var(--warm)' : 'var(--ink-2)' }}>{u.role}</td>
+                    <td style={{ fontSize: 11.5, color: u.role === 'admin' ? 'var(--warm)' : 'var(--ink-2)' }}>{u.role === 'admin' ? '管理员' : '学生'}</td>
                     <td style={{ fontSize: 11.5 }}>{u.last_login ? new Date(u.last_login).toLocaleDateString() : '-'}</td>
                   </tr>
                 ))}

@@ -88,6 +88,14 @@ export default function SettingPage() {
       const updated = await authApi.updateMe({ name, email, major, grade })
       setMe(updated)
       syncLocal(updated)
+      // 清除画像页缓存（专业/年级已同步到画像“学习背景”，下次进入画像页即刷新）
+      try {
+        const sid = getStudentId()
+        if (sid) {
+          localStorage.removeItem(`profile_${sid}`)
+          localStorage.removeItem(`profile_time_${sid}`)
+        }
+      } catch { /* ignore */ }
       showToast('保存成功')
     } catch (err: any) {
       showToast(err.message || '保存失败')

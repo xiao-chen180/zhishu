@@ -36,6 +36,16 @@ const DIM_CN: Record<string, string> = {
 
 function dimColor(key: string): string { return DIMS.find(d => d.key === key)?.color || '#78716C' }
 function dimLabel(key: string): string { return DIMS.find(d => d.key === key)?.label || key }
+const DIM_KEYS = new Set(DIMS.map(d => d.key))
+// 只保留 7 个标准维度的数值（过滤历史遗留的中文/别名键，防止中英混杂）
+function pickKnownDims(obj: unknown): Record<string, number> {
+  if (!obj || typeof obj !== 'object') return {}
+  const out: Record<string, number> = {}
+  for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+    if (DIM_KEYS.has(k) && typeof v === 'number' && Number.isFinite(v)) out[k] = v
+  }
+  return out
+}
 
 function levelMeta(score: number): { label: string; color: string; bg: string; advice: string } {
   if (score >= 85) return { label: '卓越', color: '#065F46', bg: '#D1FAE5', advice: '保持优秀表现，可以挑战更高难度的内容' }
@@ -966,11 +976,13 @@ export default function ProfilePage() {
       if (cached) {
         try {
           const data = JSON.parse(cached)
-          if (data.dimensions && Object.keys(data.dimensions).length > 0) {
-            setScores(prev => ({ ...prev, ...data.dimensions }))
+          const cachedScores = pickKnownDims(data.dimensions)
+          if (Object.keys(cachedScores).length > 0) {
+            setScores(prev => ({ ...prev, ...cachedScores }))
           }
-          if (data.confidence) {
-            setConfidence(prev => ({ ...prev, ...data.confidence }))
+          const cachedConf = pickKnownDims(data.confidence)
+          if (Object.keys(cachedConf).length > 0) {
+            setConfidence(prev => ({ ...prev, ...cachedConf }))
           }
           setLastAnalyzedAt(cachedTime)
           loadAssessmentStatus()
@@ -991,11 +1003,13 @@ export default function ProfilePage() {
   async function loadProfile() {
     try {
       const data = await profileApi.getMe()
-      if (data.dimensions && Object.keys(data.dimensions).length > 0) {
-        setScores(prev => ({ ...prev, ...data.dimensions }))
+      const freshScores = pickKnownDims(data.dimensions)
+      if (Object.keys(freshScores).length > 0) {
+        setScores(prev => ({ ...prev, ...freshScores }))
       }
-      if (data.confidence) {
-        setConfidence(prev => ({ ...prev, ...data.confidence }))
+      const freshConf = pickKnownDims(data.confidence)
+      if (Object.keys(freshConf).length > 0) {
+        setConfidence(prev => ({ ...prev, ...freshConf }))
       }
       if (data.background) {
         setBackground(data.background as Record<string, string>)

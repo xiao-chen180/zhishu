@@ -51,9 +51,15 @@ export default function ChatsPage() {
 
   async function batchDelete() {
     if (sel.selectedCount === 0) return
-    if (!window.confirm(`确认删除选中的 ${sel.selectedCount} 个会话？`)) return
-    showToast('后端暂不支持删除会话')
+    if (!window.confirm(`确认删除选中的 ${sel.selectedCount} 个会话及其全部消息？此操作不可恢复！`)) return
+    const ids = Array.from(sel.selected)
+    const results = await Promise.allSettled(ids.map((id) => adminApi.deleteChat(id)))
+    const ok = results.filter((r) => r.status === 'fulfilled').length
+    const failed = results.length - ok
+    showToast(failed === 0 ? `已删除 ${ok} 个会话` : `删除完成：${ok} 成功，${failed} 失败`)
     sel.clear()
+    setPage(1)
+    load(1)
   }
 
   return (

@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { profileApi, studyPlanApi, type LearningPath } from '@/lib/api'
 import { usePageTimer } from '@/hooks/usePageTimer'
+import { showToast } from '@/lib/utils'
 
 const RECOMMENDATIONS = [
   { name: '搜索算法强化', reason: '最薄弱知识点', icon: 'target', iconClass: 'target' },
@@ -97,10 +98,16 @@ export default function PlanPage() {
       })
 
       if (result.success && result.data) {
+        if (result.data.degraded) {
+          showToast('AI 服务暂不可用，已生成通用模板路径（可稍后重新生成）')
+        }
         router.push(`/plan/${result.data.id}`)
+      } else {
+        showToast('生成学习路径失败，请稍后重试')
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('生成学习路径失败:', err)
+      showToast(err?.message || '生成学习路径失败，请稍后重试')
     } finally {
       clearInterval(stepTimer)
       setShowGenerating(false)

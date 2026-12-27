@@ -21,6 +21,11 @@ from app.models.learning_record import LearningRecord
 from app.models.learning_activity_log import LearningActivityLog
 from app.models.evaluation_report import EvaluationReport
 from app.models.document_chunk import DocumentChunk
+from app.models.resource import Resource
+from app.models.exercise import Exercise
+from app.models.exercise_bank import ExerciseBank
+from app.models.wrong_question import WrongQuestion
+from app.models.study_plan import StudyPlan, StudyPlanStep, LearningPath
 from app.core.agent_metrics import agent_metrics
 
 logger = logging.getLogger(__name__)
@@ -44,10 +49,11 @@ async def get_stats(
 ):
     _require_admin(user)
 
-    today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    # 以北京时间（UTC+8）作为“今日”分界，避免 0:00-8:00 统计错位
+    cst = timezone(timedelta(hours=8))
+    today_start = datetime.now(cst).replace(hour=0, minute=0, second=0, microsecond=0)
 
     # 并行执行所有计数查询
-    from app.models.exercise_bank import ExerciseBank
 
     [
         user_count,
@@ -76,7 +82,9 @@ async def get_stats(
     today_active = today_active.scalar() or 0
 
     return {
-        "total_users": user_count,
+        # total_users 为全部账号（学生 + 管理员），“学生数”由前端 total_users - admin_count 得出
+        "total_users": user_count + admin_count,
+        "student_count": user_count,
         "admin_count": admin_count,
         "total_exercises": exercise_count,
         "total_chats": chat_count,
@@ -97,18 +105,21 @@ async def get_trends(
 ):
     _require_admin(user)
 
-    now = datetime.now(timezone.utc)
+    # 按北京时间分天统计，避免 UTC 日期与本地日期错位
+    cst = timezone(timedelta(hours=8))
+    now = datetime.now(cst)
     day_start_base = (now - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
     day_end = day_start_base + timedelta(days=days)
+    local_day = sa_func.date(sa_func.timezone("Asia/Shanghai", Student.created_at))
 
     # 批量查询注册趋势
     reg_rows = (await db.execute(
         select(
-            sa_func.date(Student.created_at).label("day"),
+            local_day.label("day"),
             sa_func.count().label("cnt"),
         )
         .where(Student.created_at >= day_start_base, Student.created_at < day_end)
-        .group_by(sa_func.date(Student.created_at))
+        .group_by(local_day)
     )).all()
     reg_map = {str(r.day): r.cnt for r in reg_rows}
 
@@ -136,12 +147,11 @@ async def list_users(
     page_size: int = Query(20, ge=1, le=100),
     search: str | None = None,
     role: str | None = None,
+    sort: str = Query("created_at", pattern="^(created_at|last_login)$"),
     db: AsyncSession = Depends(get_db),
     user: Student = Depends(get_current_user),
 ):
     _require_admin(user)
-
-    from app.models.exercise_bank import ExerciseBank
 
     q = select(Student)
     count_q = select(sa_func.count()).select_from(Student)
@@ -155,8 +165,9 @@ async def list_users(
         count_q = count_q.where(Student.role == role)
 
     total = (await db.execute(count_q)).scalar() or 0
+    order_col = Student.last_login.desc().nullslast() if sort == "last_login" else Student.created_at.desc()
     result = await db.execute(
-        q.order_by(Student.created_at.desc())
+        q.order_by(order_col, Student.created_at.desc())
         .offset((page - 1) * page_size).limit(page_size)
     )
     students = result.scalars().all()
@@ -263,20 +274,26 @@ async def delete_user(
     if target.id == user.id:
         raise HTTPException(status_code=400, detail="不能删除自己的账号")
 
-    # 3. 按依赖顺序级联删除
-    # 3a. chat_messages（通过 chat_sessions 间接关联）
+    # 3. 按依赖顺序级联删除（覆盖学生所有关联表，避免孤儿数据）
+    # 3a. chat_messages（通过 chat_sessions 间接关联）+ chat_sessions
     sessions_subq = select(ChatSession.id).where(ChatSession.student_id == student_id)
     await db.execute(
         delete(ChatMessage).where(ChatMessage.session_id.in_(sessions_subq))
     )
-    # 3b. chat_sessions
-    await db.execute(
-        delete(ChatSession).where(ChatSession.student_id == student_id)
-    )
-    # 3c. 其他关联表
+    await db.execute(delete(ChatSession).where(ChatSession.student_id == student_id))
+    # 3b. study_plan_steps（通过 study_plans 间接关联）+ study_plans + learning_path_plans
+    plans_subq = select(StudyPlan.id).where(StudyPlan.student_id == student_id)
+    await db.execute(delete(StudyPlanStep).where(StudyPlanStep.plan_id.in_(plans_subq)))
+    await db.execute(delete(StudyPlan).where(StudyPlan.student_id == student_id))
+    await db.execute(delete(LearningPath).where(LearningPath.student_id == student_id))
+    # 3c. 学习记录 / 行为日志 / 评估报告 / 错题 / 资源 / 练习
     await db.execute(delete(LearningRecord).where(LearningRecord.student_id == student_id))
     await db.execute(delete(LearningActivityLog).where(LearningActivityLog.student_id == student_id))
     await db.execute(delete(EvaluationReport).where(EvaluationReport.student_id == student_id))
+    await db.execute(delete(WrongQuestion).where(WrongQuestion.student_id == student_id))
+    await db.execute(delete(Resource).where(Resource.student_id == student_id))
+    await db.execute(delete(Exercise).where(Exercise.student_id == student_id))
+    await db.execute(delete(ExerciseBank).where(ExerciseBank.created_by == student_id))
     # 3d. student_profiles（有 FK，必须在 student 之前删）
     await db.execute(delete(StudentProfile).where(StudentProfile.student_id == student_id))
     # 3e. 最后删 student
@@ -344,6 +361,24 @@ async def list_chats(
         })
 
     return {"items": items, "total": total, "page": page, "page_size": page_size}
+
+
+@router.delete("/chats/{session_id}")
+async def delete_chat_session(
+    session_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    user: Student = Depends(get_current_user),
+):
+    """删除对话会话及其消息"""
+    _require_admin(user)
+    result = await db.execute(select(ChatSession).where(ChatSession.id == session_id))
+    session = result.scalar_one_or_none()
+    if not session:
+        raise HTTPException(status_code=404, detail="会话不存在")
+    await db.execute(delete(ChatMessage).where(ChatMessage.session_id == session_id))
+    await db.execute(delete(ChatSession).where(ChatSession.id == session_id))
+    await db.commit()
+    return {"message": "已删除会话及其消息"}
 
 
 @router.get("/chats/{session_id}/messages")
@@ -422,15 +457,39 @@ async def list_documents(
     result = await db.execute(q.order_by(sa_func.count().desc()).offset((page - 1) * page_size).limit(page_size))
     rows = result.all()
 
+    # 全部文档的总分块数（不受分页影响）
+    chunks_q = select(sa_func.count()).select_from(DocumentChunk)
+    if search:
+        chunks_q = chunks_q.where(DocumentChunk.source_file.ilike(f"%{search}%"))
+    total_chunks = (await db.execute(chunks_q)).scalar() or 0
+
     items = []
-    for i, r in enumerate(rows):
+    for r in rows:
         items.append({
-            "id": f"doc-{i}",
+            "id": f"doc-{(page - 1) * page_size + len(items)}",
             "source_file": r.source_file,
             "chunk_count": r.chunk_count,
         })
 
-    return {"items": items, "total": total, "page": page, "page_size": page_size}
+    return {"items": items, "total": total, "total_chunks": total_chunks, "page": page, "page_size": page_size}
+
+
+@router.delete("/documents")
+async def delete_document(
+    source_file: str = Query(..., min_length=1),
+    db: AsyncSession = Depends(get_db),
+    user: Student = Depends(get_current_user),
+):
+    """按来源文件删除知识库文档（删除其全部分块）"""
+    _require_admin(user)
+    source_file = source_file.strip()
+    result = await db.execute(
+        delete(DocumentChunk).where(DocumentChunk.source_file == source_file)
+    )
+    if not result.rowcount:
+        raise HTTPException(status_code=404, detail="文档不存在")
+    await db.commit()
+    return {"message": f"已删除文档「{source_file}」的 {result.rowcount} 个分块", "deleted_chunks": result.rowcount}
 
 
 @router.get("/agents")

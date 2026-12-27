@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm.attributes import flag_modified
 from app.models.student_profile import StudentProfile
+from app.core.profile_dimensions import normalize_dim_key, normalize_dimensions
 
 logger = logging.getLogger(__name__)
 
@@ -52,15 +53,18 @@ async def apply_llm_updates(
             logger.warning(f"[profile_service] No profile for {student_id}, skip {source}")
             return 0
 
-        dims = profile.dimensions or {}
+        dims = normalize_dimensions(profile.dimensions or {})
         updated_count = 0
 
         for update in updates:
-            dim_key = update.get("dimension")
+            raw_dim_key = update.get("dimension")
+            dim_key = normalize_dim_key(raw_dim_key)
             score_change = update.get("score_change", 0)
             reason = update.get("reason", "")
 
-            if not dim_key or score_change == 0:
+            if not dim_key or not isinstance(score_change, (int, float)) or score_change == 0:
+                if raw_dim_key:
+                    logger.warning("[profile_service] 忽略未知或无效维度: %r (%s)", raw_dim_key, source)
                 continue
 
             dim = dims.get(dim_key, {"score": 50, "confidence": 0.5})
@@ -112,15 +116,16 @@ async def apply_rule_updates(
         if not profile:
             return 0
 
-        dims = profile.dimensions or {}
+        dims = normalize_dimensions(profile.dimensions or {})
         updated_count = 0
 
         for update in rule_updates:
-            dim_key = update.get("dimension")
+            raw_dim_key = update.get("dimension")
+            dim_key = normalize_dim_key(raw_dim_key)
             score_change = update.get("score_change", 0)
             reason = update.get("reason", "")
 
-            if not dim_key or score_change == 0:
+            if not dim_key or not isinstance(score_change, (int, float)) or score_change == 0:
                 continue
 
             dim = dims.get(dim_key, {"score": 50, "confidence": 0.5})
@@ -169,13 +174,14 @@ async def merge_and_save_assessment(
         )
         profile = result.scalar_one_or_none()
 
+        new_dims = normalize_dimensions(new_dims)
         if profile:
-            old_dims = profile.dimensions or {}
+            old_dims = normalize_dimensions(profile.dimensions or {})
             merged = {}
             all_keys = set(list(old_dims.keys()) + list(new_dims.keys()))
             for k in all_keys:
-                old_d = old_dims.get(k, {})
-                new_d = new_dims.get(k, {})
+                old_d = old_dims.get(k, {"score": 50, "confidence": 0})
+                new_d = new_dims.get(k, {"score": 50, "confidence": 0})
                 old_conf = old_d.get("confidence", 0)
                 new_conf = new_d.get("confidence", 0)
                 merged[k] = new_d if new_conf >= old_conf else old_d

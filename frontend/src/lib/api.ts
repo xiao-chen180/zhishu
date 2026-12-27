@@ -467,9 +467,31 @@ export interface EvaluationReport {
   }
 }
 
+export interface EvaluationRecordItem {
+  id: string
+  action: string
+  action_type: string
+  title: string
+  color: string
+  knowledge_point: string | null
+  score: number | null
+  duration_seconds: number | null
+  created_at: string | null
+}
+
 export const evaluationApi = {
   getStats: (student_id: string) =>
     request<EvaluationStats>(`/evaluation/stats/${student_id}`),
+  getRecords: (student_id: string, opts: { days?: number; page?: number; page_size?: number } = {}) => {
+    const params = new URLSearchParams({
+      days: String(opts.days ?? 30),
+      page: String(opts.page ?? 1),
+      page_size: String(opts.page_size ?? 10),
+    })
+    return request<{ items: EvaluationRecordItem[]; total: number; page: number; page_size: number }>(
+      `/evaluation/records/${student_id}?${params}`
+    )
+  },
   getReport: (student_id: string) =>
     request<EvaluationReport>(`/evaluation/report/${student_id}`),
   regenerateReport: (student_id: string) =>
@@ -665,6 +687,7 @@ async function adminRequest<T>(path: string, options: RequestInit = {}): Promise
 
 export interface AdminStats {
   total_users: number
+  student_count?: number
   admin_count: number
   total_exercises: number
   total_chats: number
@@ -724,10 +747,11 @@ export interface AdminDocument {
 export const adminApi = {
   getStats: () => adminRequest<AdminStats>('/admin/stats'),
   getTrends: (days = 7) => adminRequest<AdminTrends>(`/admin/trends?days=${days}`),
-  getUsers: (page = 1, pageSize = 20, search?: string, role?: string) => {
+  getUsers: (page = 1, pageSize = 20, search?: string, role?: string, sort?: 'created_at' | 'last_login') => {
     const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) })
     if (search) params.set('search', search)
     if (role) params.set('role', role)
+    if (sort) params.set('sort', sort)
     return adminRequest<{ items: AdminUser[]; total: number; page: number; page_size: number }>(`/admin/users?${params}`)
   },
   getUserDetail: (id: string) => adminRequest<AdminUser>(`/admin/users/${id}`),
@@ -742,13 +766,17 @@ export const adminApi = {
   },
   getChatMessages: (sessionId: string) =>
     adminRequest<{ items: AdminChatMessage[] }>(`/admin/chats/${sessionId}/messages`),
+  deleteChat: (sessionId: string) =>
+    adminRequest<{ message: string }>(`/admin/chats/${sessionId}`, { method: 'DELETE' }),
   getAgents: () =>
     adminRequest<{ agents: AdminAgent[]; system: { cpu_percent: number; memory_mb: number } }>('/admin/agents'),
   getDocuments: (page = 1, pageSize = 20, search?: string) => {
     const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) })
     if (search) params.set('search', search)
-    return adminRequest<{ items: AdminDocument[]; total: number; page: number; page_size: number }>(`/admin/documents?${params}`)
+    return adminRequest<{ items: AdminDocument[]; total: number; total_chunks: number; page: number; page_size: number }>(`/admin/documents?${params}`)
   },
+  deleteDocument: (sourceFile: string) =>
+    adminRequest<{ message: string; deleted_chunks: number }>(`/admin/documents?source_file=${encodeURIComponent(sourceFile)}`, { method: 'DELETE' }),
 }
 
 // ===== Study Plan (学习计划) =====
@@ -797,6 +825,8 @@ export interface LearningPath {
   description?: string
   nodes: LearningPathNode[]
   status?: string
+  /** true 表示 AI 生成失败，当前为内置通用模板降级路径 */
+  degraded?: boolean
   created_at?: string | null
 }
 

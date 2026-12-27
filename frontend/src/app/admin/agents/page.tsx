@@ -49,7 +49,8 @@ export default function AgentsPage() {
     return () => clearInterval(timer)
   }, [])
 
-  const online = agents.filter((a) => a.calls > 0 || a.avg_ms === 0).length
+  // “活跃”只统计真实被调用过的 Agent，不再把 0 调用的就绪 Agent 算作在线
+  const activeCount = agents.filter((a) => a.calls > 0).length
   const totalCalls = agents.reduce((s, a) => s + a.calls, 0)
   const totalErrors = agents.reduce((s, a) => s + a.errors, 0)
   const avgErrorRate = totalCalls > 0 ? (totalErrors / totalCalls * 100).toFixed(1) : '0.0'
@@ -61,7 +62,7 @@ export default function AgentsPage() {
         <div className="admin-cd-h">
           <h3>Agent 集群状态</h3>
           <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-            <span className="admin-tag admin-tag-green">在线 {online}/{agents.length}</span>
+            <span className="admin-tag admin-tag-green">活跃 {activeCount} / 已注册 {agents.length}</span>
             <span style={{ fontSize: 11, color: 'var(--ink-2)' }}>
               CPU {system.cpu_percent}% · 内存 {system.memory_mb.toFixed(0)}MB
             </span>

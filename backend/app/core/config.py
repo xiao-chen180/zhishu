@@ -24,7 +24,8 @@ class Settings(BaseSettings):
     # 降级模型链：主模型失败（限流/超时/5xx）时按顺序尝试；逗号分隔，留空 = 不做模型切换，直接走本地降级
     MIMO_FALLBACK_MODELS: List[str] = []
 
-    CORS_ORIGINS: List[str] = ["http://localhost:3000"]
+    # 同时允许 localhost 与 127.0.0.1（浏览器把两者视为不同 Origin）
+    CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     # 限流后端: "memory"（进程内，单 worker 有效）/ "redis"（多 worker/多实例共享）
     RATE_LIMIT_BACKEND: str = "memory"

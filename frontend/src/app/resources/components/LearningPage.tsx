@@ -118,6 +118,14 @@ export default function LearningPage({ knowledge_point }: { knowledge_point: str
             <span>{genState.current_agent} · {genState.progress}%</span>
           </div>
         )}
+        {genState.status === 'error' && (
+          <div className="lp-gen-error" style={{ marginTop: 12, padding: '12px 16px', borderRadius: 10, background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.3)', color: 'var(--danger)', fontSize: 13 }}>
+            <p style={{ marginBottom: 8 }}>❌ {genState.error || '生成失败，请稍后重试'}</p>
+            <button className="btn-primary" onClick={() => startGen(knowledge_point, phase)}>
+              <Icon name="refresh" size={16} className="inline-icon" /> 重试生成
+            </button>
+          </div>
+        )}
         {genState.status === 'done' && (
           <button className="btn-primary" onClick={fetchPkg}><Icon name="refresh" size={16} className="inline-icon" /> 刷新查看</button>
         )}

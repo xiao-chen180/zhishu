@@ -131,7 +131,7 @@ export default function UsersPage() {
                     <td><AdminCheckbox checked={selected.has(u.id)} onChange={() => toggleOne(u.id)} /></td>
                     <td><code style={{ fontSize: 11 }}>{u.student_no}</code></td>
                     <td style={{ fontWeight: 500 }}>{u.name}</td>
-                    <td style={{ fontSize: 11.5, color: u.role === 'admin' ? 'var(--warm)' : 'var(--ink-2)' }}>{u.role}</td>
+                    <td style={{ fontSize: 11.5, color: u.role === 'admin' ? 'var(--warm)' : 'var(--ink-2)' }}>{u.role === 'admin' ? '管理员' : '学生'}</td>
                     <td style={{ fontWeight: 500 }}>{u.exercise_count}</td>
                     <td>
                       <span className={`admin-tag ${u.is_active ? 'admin-tag-green' : 'admin-tag-red'}`}>
@@ -184,7 +184,7 @@ export default function UsersPage() {
               <p>学号: {modal.user.student_no}</p>
               <p>姓名: {modal.user.name}</p>
               <p>邮箱: {modal.user.email || '-'}</p>
-              <p>角色: {modal.user.role}</p>
+              <p>角色: {modal.user.role === 'admin' ? '管理员' : '学生'}</p>
               <p>状态: {modal.user.is_active ? '活跃' : '禁用'}</p>
               <p>题数: {modal.user.exercise_count}</p>
               <p>最近登录: {modal.user.last_login ? new Date(modal.user.last_login).toLocaleString() : '-'}</p>
