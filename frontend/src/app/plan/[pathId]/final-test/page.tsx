@@ -6,6 +6,7 @@ import { studyPlanApi, exerciseApi, wrongQuestionsApi, type LearningPath, type E
 import { getStudentId } from '@/lib/student'
 import { showToast } from '@/lib/utils'
 import { usePageTimer } from '@/hooks/usePageTimer'
+import { stripOptionLabel } from '@/lib/optionText'
 
 interface Answer {
   selected: number | boolean | string | null
@@ -254,7 +255,7 @@ export default function FinalTestPage() {
                           onClick={() => handleSelectAnswer(index, j)}
                         >
                           <span className="opt-letter">{String.fromCharCode(65 + j)}</span>
-                          <span className="opt-text">{opt}</span>
+                          <span className="opt-text">{stripOptionLabel(opt, j)}</span>
                         </button>
                       ))}
                     </div>
@@ -310,7 +311,7 @@ export default function FinalTestPage() {
                       {exercise.options.map((opt, j) => (
                         <button key={j} className={`opt-btn disabled ${getOptState(index, j)}`}>
                           <span className="opt-letter">{String.fromCharCode(65 + j)}</span>
-                          <span className="opt-text">{opt}</span>
+                          <span className="opt-text">{stripOptionLabel(opt, j)}</span>
                           {j === (exercise.answer?.charCodeAt(0) ?? 65) - 65 && (
                             <span className="opt-badge show badge-correct">正确答案</span>
                           )}

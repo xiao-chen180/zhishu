@@ -6,6 +6,7 @@ import { studyPlanApi, exerciseApi, wrongQuestionsApi, type LearningPath, type L
 import { getStudentId } from '@/lib/student'
 import { showToast } from '@/lib/utils'
 import { usePageTimer } from '@/hooks/usePageTimer'
+import { stripOptionLabel } from '@/lib/optionText'
 
 interface Answer {
   selected: number | boolean | string | null
@@ -386,7 +387,7 @@ export default function QuizNodePage() {
                     return (
                       <button key={j} className={`opt-btn ${isSelected ? 'selected' : ''}`} onClick={() => handleSelectAnswer(index, j)}>
                         <span className="opt-letter">{letter}</span>
-                        <span className="opt-text">{opt}</span>
+                        <span className="opt-text">{stripOptionLabel(opt, j)}</span>
                       </button>
                     )
                   })}

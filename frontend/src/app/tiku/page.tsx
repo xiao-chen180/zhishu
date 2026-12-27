@@ -7,6 +7,7 @@ import { markdownToHtml } from '@/lib/markdown'
 import { showToast } from '@/lib/utils'
 import RobotIcon from '@/components/RobotIcon'
 import { usePageTimer } from '@/hooks/usePageTimer'
+import { stripOptionLabel } from '@/lib/optionText'
 import Icon from '@/components/Icon'
 
 const HIDDEN_KEY = 'zhishu_hidden_exercises'
@@ -747,7 +748,7 @@ export default function TikuPage() {
                         return (
                           <div key={j} className={`ex-opt ${cls}`} onClick={() => answerChoice(ex.exercise_id, j)}>
                             <div className="key">{String.fromCharCode(65 + j)}</div>
-                            <div className="opt-text">{o}</div>
+                            <div className="opt-text">{stripOptionLabel(o, j)}</div>
                           </div>
                         )
                       })}

@@ -364,7 +364,7 @@ export default function Home() {
           <div className="card" style={{ gridColumn: 'span 2' }}>
             <div className="card-hd">
               <h3>课程进度</h3>
-              <span className="tag tag-green">进行中</span>
+              <span className="tag tag-green">{courses.length > 0 ? '进行中' : '暂无'}</span>
             </div>
             <div className="card-bd">
               {courses.length === 0 ? (

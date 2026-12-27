@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { wrongQuestionsApi } from '@/lib/api'
 import { showToast } from '@/lib/utils'
 import { usePageTimer } from '@/hooks/usePageTimer'
+import { stripOptionLabel } from '@/lib/optionText'
 import Icon from '@/components/Icon'
 import type { WrongQuestion } from '@/types'
 import { ERROR_TYPE_CONFIG } from '@/lib/wrong-question-config'
@@ -124,7 +125,7 @@ export default function WrongQuestionDetailPage() {
                   return (
                     <li key={i} className={`opt-item${isCorrect ? ' correct' : ''}${isWrong && !isCorrect ? ' wrong' : ''}`}>
                       <span className="opt-letter">{letter}</span>
-                      <span className="opt-text">{opt}</span>
+                      <span className="opt-text">{stripOptionLabel(opt, i)}</span>
                       {isCorrect && <span className="opt-badge">正确答案</span>}
                       {isWrong && !isCorrect && <span className="opt-badge">你的答案</span>}
                     </li>
@@ -239,7 +240,7 @@ export default function WrongQuestionDetailPage() {
                                       const isCorrect = String(sim.answer).toUpperCase().includes(letter)
                                       return (
                                         <li key={j} className={isCorrect ? 'is-correct' : ''}>
-                                          {letter}. {opt}
+                                          {letter}. {stripOptionLabel(opt, j)}
                                         </li>
                                       )
                                     })}

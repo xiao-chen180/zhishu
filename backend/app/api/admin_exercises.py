@@ -17,6 +17,7 @@ from app.core.database import get_db
 from app.core.dependencies import get_current_user, require_admin
 from app.models.exercise_bank import ExerciseBank
 from app.models.student import Student
+from app.services.exercise_sanitize import normalize_exercise_type
 
 logger = logging.getLogger(__name__)
 
@@ -72,11 +73,16 @@ class BatchImportPayload(BaseModel):
 # 工具函数
 # ====================================================================
 
+def _serialize_kp_rows(rows) -> list[dict]:
+    """把 (knowledge_point, count) 查询结果序列化为前端下拉所需的 {name, count}。"""
+    return [{"name": kp, "count": int(cnt)} for kp, cnt in rows if kp]
+
+
 def _to_dict(e: ExerciseBank) -> dict:
     return {
         "id": str(e.id),
         "question": e.question,
-        "exercise_type": e.exercise_type,
+        "exercise_type": normalize_exercise_type(e.exercise_type),
         "options": e.options,
         "answer": e.answer,
         "explanation": e.explanation,
@@ -123,7 +129,13 @@ async def list_exercises(
         kw = f"%{search.strip()}%"
         conditions.append(or_(ExerciseBank.question.ilike(kw), ExerciseBank.knowledge_point.ilike(kw)))
     if exercise_type:
-        conditions.append(ExerciseBank.exercise_type == exercise_type)
+        # 历史数据中可能仍存有 judge/coding，按等价简答题一并筛选
+        if exercise_type == "short_answer":
+            conditions.append(
+                ExerciseBank.exercise_type.in_(["short_answer", "judge", "coding", "fill"])
+            )
+        else:
+            conditions.append(ExerciseBank.exercise_type == exercise_type)
     if knowledge_point:
         conditions.append(ExerciseBank.knowledge_point == knowledge_point)
 
@@ -157,13 +169,16 @@ async def list_knowledge_points(
     """列出题库中已有的知识点（用于筛选下拉框）"""
     require_admin(user)
     stmt = (
-        select(ExerciseBank.knowledge_point)
-        .where(ExerciseBank.knowledge_point.isnot(None))
-        .distinct()
+        select(
+            ExerciseBank.knowledge_point,
+            sa_func.count(ExerciseBank.id).label("count"),
+        )
+        .where(ExerciseBank.knowledge_point.isnot(None), ExerciseBank.knowledge_point != "")
+        .group_by(ExerciseBank.knowledge_point)
         .order_by(ExerciseBank.knowledge_point)
     )
-    rows = (await db.execute(stmt)).scalars().all()
-    return [kp for kp in rows if kp]
+    rows = (await db.execute(stmt)).all()
+    return _serialize_kp_rows(rows)
 
 
 @router.post("")

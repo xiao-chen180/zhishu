@@ -770,6 +770,8 @@ async def get_exercise_pool(
     user: Student = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if str(user.id) != student_id:
+        raise HTTPException(status_code=403, detail="只能查看自己的数据")
     result = await db.execute(
         select(ExerciseBank)
         .where(ExerciseBank.is_active == True)

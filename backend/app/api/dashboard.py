@@ -18,10 +18,52 @@ from app.models.student import Student
 from app.models.chat_message import ChatMessage
 from app.models.chat_session import ChatSession
 from app.models.learning_record import LearningRecord
+from app.models.study_plan import LearningPath
+import json
 import uuid
 from datetime import datetime, timedelta, timezone, date
 
 router = APIRouter()
+
+# 页面停留计时 / 行为埋点使用的技术 key，不是真实知识点，统计「已学知识点」时需排除
+PAGE_ACTIVITY_KEYS = (
+    "chat",
+    "evaluation",
+    "plan",
+    "plan-final-test",
+    "plan-learn",
+    "plan-path",
+    "plan-quiz",
+    "exercise",
+    "wrong_questions",
+    "wrong_question_detail",
+    "feedback",
+    "study_focus",
+)
+
+
+def _path_node_stats(nodes) -> tuple[int, int]:
+    """统计路径节点的 (已完成数, 总数)，兼容 JSON 字符串与异常结构。"""
+    if isinstance(nodes, str):
+        try:
+            nodes = json.loads(nodes)
+        except Exception:
+            nodes = []
+    if not isinstance(nodes, list):
+        return 0, 0
+    completed = sum(1 for n in nodes if isinstance(n, dict) and n.get("status") == "completed")
+    return completed, len(nodes)
+
+
+def _summarize_paths(paths) -> tuple[int, int]:
+    """汇总多条学习路径的 (已完成节点数, 总节点数)。"""
+    completed = 0
+    total = 0
+    for p in paths:
+        done, count = _path_node_stats(getattr(p, "nodes", None))
+        completed += done
+        total += count
+    return completed, total
 
 
 @router.get("/stats")
@@ -37,8 +79,6 @@ async def get_dashboard_stats(
         sid = uuid.UUID(student_id)
     except (ValueError, AttributeError, TypeError):
         raise HTTPException(status_code=422, detail=f"无效的 student_id: {student_id}")
-
-    total_resources = 0
 
     now = datetime.now(timezone.utc)
     today = now.date()
@@ -94,7 +134,70 @@ async def get_dashboard_stats(
         streak_days += 1
         check -= timedelta(days=1)
 
+    # ═══ 已学知识点：学习记录中出现过的非空知识点 ═══
+    kp_conditions = (
+        LearningRecord.student_id == sid,
+        LearningRecord.knowledge_point.isnot(None),
+        LearningRecord.knowledge_point != "",
+        LearningRecord.knowledge_point.notin_(PAGE_ACTIVITY_KEYS),
+    )
+    total_kp_result = await db.execute(
+        select(func.count(func.distinct(LearningRecord.knowledge_point))).where(*kp_conditions)
+    )
+    knowledge_points = int(total_kp_result.scalar() or 0)
+    week_kp_result = await db.execute(
+        select(func.count(func.distinct(LearningRecord.knowledge_point)))
+        .where(*kp_conditions, LearningRecord.created_at >= week_ago)
+    )
+    week_knowledge_points = int(week_kp_result.scalar() or 0)
 
+    # ═══ 累计学习时长（全量）+ 本周时长 ═══
+    total_seconds_result = await db.execute(
+        select(func.coalesce(func.sum(LearningRecord.duration_seconds), 0))
+        .where(LearningRecord.student_id == sid)
+    )
+    total_seconds = int(total_seconds_result.scalar() or 0)
+    total_hours = total_seconds / 3600
+    week_total_secs = sum(daily_agg.get(today - timedelta(days=i), 0) for i in range(7))
+    week_total_hours = week_total_secs / 3600
+
+    # ═══ 练习正确率环比：本周 vs 上周 ═══
+    def _week_score_expr(start):
+        return select(func.avg(LearningRecord.score)).where(
+            LearningRecord.student_id == sid,
+            LearningRecord.action == "exercise",
+            LearningRecord.score.isnot(None),
+            LearningRecord.created_at >= start,
+        )
+
+    this_week_avg = (await db.execute(
+        _week_score_expr(week_ago)
+    )).scalar()
+    prev_week_avg = (await db.execute(
+        _week_score_expr(week_ago - timedelta(days=7)).where(LearningRecord.created_at < week_ago)
+    )).scalar()
+    if this_week_avg is not None and prev_week_avg is not None:
+        diff = float(this_week_avg) - float(prev_week_avg)
+        accuracy_trend = f"{'+' if diff >= 0 else ''}{diff:.0f}% 较上周"
+    elif this_week_avg is not None:
+        accuracy_trend = "本周新增练习"
+    else:
+        accuracy_trend = "暂无练习记录"
+
+    # ═══ 学习路径进度：汇总该学生所有路径节点完成情况 ═══
+    paths_result = await db.execute(
+        select(LearningPath)
+        .where(LearningPath.student_id == sid)
+        .order_by(LearningPath.updated_at.desc())
+    )
+    learning_paths = paths_result.scalars().all()
+    completed_nodes, total_nodes = _summarize_paths(learning_paths)
+    if total_nodes > 0:
+        path_progress = f"{round(completed_nodes * 100 / total_nodes)}%"
+        path_progress_trend = f"{completed_nodes} / {total_nodes} 节点"
+    else:
+        path_progress = "0%"
+        path_progress_trend = "0 / 0 节点"
 
     total_exercises = 0
     avg_score = 0
@@ -207,19 +310,15 @@ async def get_dashboard_stats(
     )
     weekly_study_sessions = study_sessions_result.scalar_one() or 0
 
-    # 计算本周累计学习小时
-    week_total_secs = sum(daily_agg.get(today - timedelta(days=i), 0) for i in range(7))
-    week_total_hours = week_total_secs / 3600
-
     return {
-        "knowledge_points": total_resources,
-        "knowledge_points_trend": f"+{min(3, total_resources)} 本周",
-        "learning_hours": f"{week_total_hours:.1f}h",
+        "knowledge_points": knowledge_points,
+        "knowledge_points_trend": f"+{week_knowledge_points} 本周",
+        "learning_hours": f"{total_hours:.1f}h",
         "learning_hours_trend": f"+{week_total_hours:.1f}h 本周",
         "accuracy": f"{avg_score:.0f}%",
-        "accuracy_trend": f"+{min(5, avg_score * 0.1):.0f}% 较上周",
-        "path_progress": "0%",
-        "path_progress_trend": "0 / 0 节点",
+        "accuracy_trend": accuracy_trend,
+        "path_progress": path_progress,
+        "path_progress_trend": path_progress_trend,
         "study_sessions": weekly_study_sessions,
         "study_sessions_trend": f"+{weekly_study_sessions} 本周",
         "today_minutes": today_minutes,
@@ -239,12 +338,20 @@ async def get_course_progress(
     if str(user.id) != student_id:
         raise HTTPException(status_code=403, detail="只能查看自己的数据")
 
-    courses = [
-        {"name": "人工智能概述", "progress": 100, "status": "completed"},
-        {"name": "搜索算法", "progress": 85, "status": "in_progress"},
-        {"name": "机器学习基础", "progress": 60, "status": "in_progress"},
-        {"name": "深度学习与神经网络", "progress": 30, "status": "in_progress"},
-        {"name": "自然语言处理", "progress": 10, "status": "in_progress"},
-    ]
+    # 课程进度由学生真实的学习路径节点完成情况计算；没有路径时返回空列表
+    paths_result = await db.execute(
+        select(LearningPath)
+        .where(LearningPath.student_id == uuid.UUID(student_id))
+        .order_by(LearningPath.updated_at.desc())
+    )
+    courses = []
+    for p in paths_result.scalars().all():
+        done, total = _path_node_stats(p.nodes)
+        progress = round(done * 100 / total) if total else 0
+        courses.append({
+            "name": p.name or p.title or "学习路径",
+            "progress": progress,
+            "status": "completed" if total and done >= total else "in_progress",
+        })
 
     return {"courses": courses}

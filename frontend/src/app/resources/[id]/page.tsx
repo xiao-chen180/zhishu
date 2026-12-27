@@ -6,6 +6,7 @@ import Icon from '@/components/Icon'
 import { resourceApi } from '@/lib/api'
 import { getStudentId } from '@/lib/student'
 import { sanitizeHtml } from '@/lib/sanitize'
+import { stripOptionLabel } from '@/lib/optionText'
 import type { ResourceItem } from '@/app/resources/types'
 
 export default function ResourceDetailPage() {
@@ -256,7 +257,7 @@ export default function ResourceDetailPage() {
                         {exercise.options.map((option, optIndex) => (
                           <div key={optIndex} className="ex-opt">
                             <span className="ex-letter">{String.fromCharCode(65 + optIndex)}</span>
-                            {option}
+                            {stripOptionLabel(option, optIndex)}
                           </div>
                         ))}
                       </div>

@@ -73,13 +73,19 @@ function deriveKnowledgeTable(report: EvaluationReport | null) {
 function deriveWeeklyHours(report: EvaluationReport | null) {
   if (!report) return defaultWeeklyHours
   const daily = report.daily_activity || []
-  if (daily.length === 0) return defaultWeeklyHours
+  const byDate = new Map<string, number>(
+    daily.map((d) => [String(d.date).slice(0, 10), d.duration_minutes || 0])
+  )
   const dayNames = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
-  // 取最近 7 天，按日期排序
-  return daily.slice(0, 7).reverse().map((d) => {
-    const dt = new Date(d.date)
-    return { day: dayNames[dt.getDay()], val: d.duration_minutes / 60 }
-  })
+  const now = new Date()
+  const out: { day: string; val: number }[] = []
+  // 固定取「最近 7 天」而不是最早 7 条，缺失日期补 0，保证与「本周」标签一致
+  for (let i = 6; i >= 0; i--) {
+    const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i)
+    const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`
+    out.push({ day: dayNames[dt.getDay()], val: Math.round((byDate.get(key) || 0) / 60 * 100) / 100 })
+  }
+  return out
 }
 
 function deriveTopicAccuracy(report: EvaluationReport | null) {
@@ -424,7 +430,7 @@ export default function PingguPage() {
   useEffect(() => {
     let current = 0
     let animFrameId: number
-      const target = evalReport?.overall_score ?? 78
+      const target = evalReport?.overall_score ?? 0
     const step = () => {
       current += 2
       if (current > target) current = target
@@ -445,6 +451,7 @@ export default function PingguPage() {
   const pageRecords = records
 
   const level = currentScore >= 85 ? '优秀' : currentScore >= 70 ? '良好' : currentScore >= 55 ? '中等' : '需加强'
+  const pathProgress = String(evalReport?.summary?.path_progress || '0/0')
   const circ = 414.7
 
   return (
@@ -518,7 +525,7 @@ export default function PingguPage() {
             </div>
           </div>
           <div className="sh-desc">
-            等级：<strong>{level}</strong><br />超越 <strong>{Math.round(currentScore * 0.82)}%</strong> 的同课程学习者
+            等级：<strong>{level}</strong><br />基于你的真实学习行为综合计算
           </div>
         </div>
         <div className="sh-dims">
@@ -541,25 +548,25 @@ export default function PingguPage() {
       {/* Stats Row */}
       <div className="stats-row">
         <div className="st-card">
-          <div className="st-label">本周学习</div>
+          <div className="st-label">近 30 天学习</div>
           <div className="st-val" style={{ color: 'var(--info)' }}>
             {evalReport ? `${Math.round((evalReport.summary?.total_duration_minutes || 0) / 60 * 10) / 10}h` : '0h'}
           </div>
-          <div className="st-trend trend-up">↑ 较上周</div>
+          <div className="st-trend">共 {evalReport?.summary?.total_actions ?? 0} 次学习行为</div>
         </div>
         <div className="st-card">
           <div className="st-label">练习正确率</div>
           <div className="st-val" style={{ color: 'var(--warm)' }}>
             {evalReport ? `${Math.round(evalReport.summary?.avg_score || 0)}%` : '0%'}
           </div>
-          <div className="st-trend trend-up">↑ 较上周</div>
+          <div className="st-trend">共 {evalReport?.summary?.total_exercises ?? 0} 次练习</div>
         </div>
         <div className="st-card">
-          <div className="st-label">完成知识点</div>
+          <div className="st-label">路径完成节点</div>
           <div className="st-val" style={{ color: 'var(--success)' }}>
-            {evalReport ? `${Object.keys(evalReport.knowledge_mastery || {}).length} / 12` : '0 / 12'}
+            {pathProgress.replace('/', ' / ')}
           </div>
-          <div className="st-trend trend-up">↑ 本周</div>
+          <div className="st-trend">来自学习路径</div>
         </div>
 
       </div>
