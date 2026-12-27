@@ -13,7 +13,7 @@
 | 前端 | Next.js (App Router) + Tailwind CSS + TypeScript | 14.2.5 | 本地 woff 字体，无 Google Fonts |
 | 后端 | FastAPI + SQLAlchemy 2.0 async + asyncpg | 0.136 | Python 3.11 |
 | Agent | LangGraph StateGraph + MessageBus | - | 10 节点编排 + 15 Agent 模块 |
-| LLM | 三客户端: MimoClient (当前) / MiniMaxClient / SparkClient | - | `LLM_PROVIDER=mimo\|minimax\|spark` 切换 |
+| LLM | 小米 MiMo v2.6 Flash（唯一供应商：主模型 + 降级模型链 + 本地降级） | - | `MIMO_MODEL` / `MIMO_FALLBACK_MODELS` |
 | 向量库 | pgvector (JSONB 降级方案) | - | embedding 用 JSONB 占位 |
 | 数据库 | PostgreSQL 18 + Redis | - | 13 张表 |
 | 异步任务 | Celery (Redis broker) | - | 每日 4 点预生成评估报告 |
@@ -59,7 +59,7 @@ ZhiShu/
 
 ## 硬约束
 
-- **LLM**: 当前用小米 MiMo v2.5（`LLM_PROVIDER=mimo`，`api-key` 头认证）。可切换：MiniMax-M3（`minimax`）/ 讯飞星火 V4（`spark`）/ 火山方舟 Ark（`ark`）。讯飞鉴权只用 `Authorization: Bearer {api_key}`，不拼 api_secret。
+- **LLM**: 唯一供应商小米 MiMo v2.6 Flash（`MIMO_MODEL=mimo-v2.6-flash`，`api-key` 头认证，`https://api.xiaomimimo.com/v1`）。已删除 MiniMax / 火山方舟 / 讯飞星火客户端与配置。降级三级：主模型 → `MIMO_FALLBACK_MODELS`（可选，逗号分隔，留空跳过）→ 业务服务本地规则/模板；全部失败抛 `LLMUnavailableError("AI 服务暂时不可用，请稍后再试")`，原始报错只进日志。
 - **禁用** Google Fonts / Vercel / Sentry / OpenAI（中国不可达）。字体走 `frontend/src/app/fonts/` 本地 woff + `next/font/local`。
 - **pip** 加 `-i https://pypi.tuna.tsinghua.edu.cn/simple`；npm 走 `frontend/.npmrc` 的 `registry.npmmirror.com`。
 - **端口**: 后端 **8001**（不要 8000），前端 3000。`api.ts:3` 的 `BASE_URL` 已同步。用 `start.ps1` 一键启动，`stop.ps1` 一键停止。
@@ -326,7 +326,7 @@ N+1 优化: users/resources/paths/chats 列表全部改用 JOIN 子查询
 | 自习模式摄像头选错 | Edge 默认枚举到 Iriun Webcam（虚拟摄像头驱动未启动 → 黑屏但 token 已授权） | `enumerateDevices()` + 启发式过滤虚拟摄像头关键词（Iriun / OBS Virtual / DroidCam 等），锁定 `deviceId.exact` |
 | 自习模式 useImperativeHandle 时序 | `useImperativeHandle` 在渲染期执行，`localRef.current` 仍为 null，导致父 ref 在第一次 render 后被设为 null | 改用 callback ref 直接在 mount 时设 srcObject，不依赖 useEffect 异步时机 |
 | `student_profiles.last_analyzed_at` 列缺失 | 查询 profile 时 500 Internal Server Error | `ALTER TABLE student_profiles ADD COLUMN last_analyzed_at TIMESTAMP WITH TIME ZONE DEFAULT NULL` |
-| MiMo `api-key` 头认证 | 用 `Authorization: Bearer` 会 401 | MiMo 中国集群用 `api-key` 头，独立 `mimo_client.py` 实现 |
+| MiMo 地址与认证 | 旧地址 `token-plan-cn.xiaomimimo.com` 对新 Key 返回 401 | 用官方 `https://api.xiaomimimo.com/v1`，`api-key` 头（也兼容 Bearer）；模型 id 必须全小写 |
 | MiMo 流式空 choices | `choices[0]` IndexError | `_stream` 方法过滤 `choices is None or len==0` 的 chunk |
 | MiMo JSON 输出不完整 | max_tokens 太小导致截断 | exercise_agent max_tokens 2560→4096，_parse_response 加裸数组/缺字段容错 |
 | `exercise_bank.created_by` 类型 | UUID vs String(50) 不匹配 | 对齐 DB schema 为 `UUID` 类型 |

@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # 初始化 LLM 客户端（根据 LLM_PROVIDER 自动选择）
+    # 初始化 LLM 客户端（小米 MiMo，带模型链降级）
     get_llm_client()
     
     # 初始化数据库（数据库不可用时优雅降级）

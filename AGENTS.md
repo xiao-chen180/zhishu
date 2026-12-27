@@ -31,7 +31,7 @@
 
 ## 硬约束
 
-- **LLM**: 当前用小米 MiMo v2.5（`LLM_PROVIDER=mimo`，`api-key` 头认证）。可切换：MiniMax-M3（`minimax`）/ 讯飞星火 V4（`spark`）/ 火山方舟 Ark（`ark`）。讯飞鉴权只用 `Authorization: Bearer {api_key}`，不拼 api_secret。
+- **LLM**: 唯一供应商小米 MiMo v2.6 Flash（`MIMO_MODEL=mimo-v2.6-flash`，`api-key` 头认证，`https://api.xiaomimimo.com/v1`）。MiniMax / 火山方舟 Ark / 讯飞星火客户端与配置已删除，禁止重新引入多供应商分支。降级三级：主模型 → `MIMO_FALLBACK_MODELS`（可选，逗号分隔）→ 业务本地规则/模板；全部失败抛 `LLMUnavailableError`（统一用户文案「AI 服务暂时不可用，请稍后再试」，原始报错只进日志）。
 - **禁用** Google Fonts / Vercel / Sentry / OpenAI（中国不可达）。字体走 `frontend/src/app/fonts/` 本地 woff + `next/font/local`。
 - **pip** 加 `-i https://pypi.tuna.tsinghua.edu.cn/simple`；npm 走 `frontend/.npmrc` 的 `registry.npmmirror.com`。
 - **端口**: 后端 **8001**（不要 8000），前端 3000。`api.ts:3` 的 `BASE_URL` 已同步。用 `start.ps1` 一键启动，`stop.ps1` 一键停止。
@@ -79,7 +79,8 @@ cd frontend && npm run build                       # 28 页面
 - **DB JSON 格式**: assistant 消息存 `{"type":"tutor","data":{"answer":"..."}}` 或 `{"type":"multi","data":{"final_response":"..."}}`
 - **前端 `loadSession`**: 解析 JSON 提取 `answer` / `final_response`，统一 `rendered=false` 让 `markdownToHtml` 渲染
 - **题库出题**: StateGraph exercise 意图 → 保存到 `exercises` 表（去重 + 限容 20 道/知识点）→ 回复追加 `[👉 点击前往题库作答](/tiku?kp=xxx)`。题型：选择题 + 简答题（已移除编程题和判断题）
-- **MiMo v2.5**: 中国集群 `api-key` 头认证（非 `Authorization: Bearer`），`/chat/completions` 兼容。mimo-v2.5-pro 推理消耗过多 token，降级用 mimo-v2.5
+- **MiMo v2.6 Flash**: 官方平台 `https://api.xiaomimimo.com/v1`，`api-key` 头或 `Authorization: Bearer` 均可；模型 id 必须全小写 `mimo-v2.6-flash`（写成 `MiMo-V2.6-Flash` 会 400 Unsupported model）；`/models` 可列出当前可用模型。旧的 `token-plan-cn.xiaomimimo.com` 地址不再接受新 Key。
+- **LLM 降级链**: `MiMoClient` 按 `model_chain`（主模型 + `MIMO_FALLBACK_MODELS`）依次调用；429/超时/5xx/空 choices 换下一个模型，401/403 不重试直接失败；流式在首 token 前失败会切模型，已输出后失败不重试（避免重复内容）。新测试：`backend/tests/test_llm_fallback.py`。
 - **防幻觉**: 6 Agent 接 `validate()`（Document/Exercise 走三层，其他走 `skip_llm=True` 快速模式）
 - **RAG**: `document_parser → text_chunker → embedding → vector_store.search → reranker`
 - **认证**: bcrypt + JWT（HS256，7 天），全 **71** 端点 `Depends(get_current_user)` 门禁
@@ -126,7 +127,9 @@ cd frontend && npm run build                       # 28 页面
 | 验证码按钮样式丑 | 复用 `.submit-btn` 全黑大按钮与输入框不协调 | 新增 `.code-row` + `.code-btn` 独立样式，深色背景与提交按钮统一 |
 | 注册表单展开生硬 | `register-extras` 直接 `display:none/block` 切换无过渡 | 改为 `max-height:0→600px` + `opacity:0→1` 平滑动画 |
 | `student_profiles.last_analyzed_at` 列缺失 | 查询 profile 时 500 Internal Server Error | `ALTER TABLE student_profiles ADD COLUMN last_analyzed_at TIMESTAMP WITH TIME ZONE DEFAULT NULL` |
-| MiMo `api-key` 头认证 | 用 `Authorization: Bearer` 会 401 | MiMo 中国集群用 `api-key` 头，独立 `mimo_client.py` 实现 |
+| MiMo 地址与认证 | 旧地址 `token-plan-cn.xiaomimimo.com` 对新 Key 返回 401 | 用官方 `https://api.xiaomimimo.com/v1`，`api-key` 头（也兼容 Bearer）；模型 id 全小写 |
+| LLM 不可用时的用户文案 | 供应商原始报错（含配额、Request id）直接透出前端 | `MiMoClient` 统一抛 `LLMUnavailableError`，详情只写日志 |
+| Embedding 服务（原 MiniMax） | 随 MiniMax 一起移除，RAG 检索无可用向量服务 | `embedding_service` 改为禁用占位，chat/tutor 自动降级为无检索对话（相关日志降为 INFO） |
 | MiMo 流式空 choices | `choices[0]` IndexError | `_stream` 方法过滤 `choices is None or len==0` 的 chunk |
 | MiMo JSON 输出不完整 | max_tokens 太小导致截断 | exercise_agent max_tokens 2560→4096，_parse_response 加裸数组/缺字段容错 |
 | `exercise_bank.created_by` 类型 | UUID vs String(50) 不匹配 | 对齐 DB schema 为 `UUID` 类型 |

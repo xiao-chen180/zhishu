@@ -26,7 +26,7 @@
 | 前端 | Next.js (App Router) + Tailwind CSS + TypeScript | 14.2.5 |
 | 后端 | FastAPI + SQLAlchemy 2.0 async + asyncpg | 0.136 |
 | Agent | LangGraph StateGraph (10 节点编排 + MessageBus 通信) | 15 Agent |
-| LLM | 多客户端可切换：小米 MiMo v2.5 (当前) / 火山方舟 Ark / MiniMax-M3 / 讯飞星火 V4 | - |
+| LLM | 小米 MiMo v2.6 Flash（唯一供应商：主模型 + 可选降级模型链 + 业务本地降级） | - |
 | 数据库 | PostgreSQL 18 (13 张表) + Redis | - |
 | 向量库 | pgvector (JSONB 降级方案) | - |
 | 异步任务 | Celery (Redis broker) | - |
@@ -140,9 +140,10 @@ python scripts/init_admin.py
 cp backend/.env.example backend/.env
 
 # 编辑 .env 填入你的 API Key
-# MIMO_API_KEY=your_key_here  (当前用 MiMo v2.5)
-# 或切换到 MiniMax: LLM_PROVIDER=minimax + MINIMAX_API_KEY=your_key_here
-# 或切换到讯飞星火: LLM_PROVIDER=spark + SPARK_API_KEY=your_key_here
+# MIMO_API_KEY=your_key_here  (小米 MiMo v2.6 Flash，模型 id: mimo-v2.6-flash)
+# 可选降级模型链（主模型限流/超时/5xx 时按顺序尝试；留空则直接业务降级）：
+# MIMO_FALLBACK_MODELS=mimo-v2.6-pro,mimo-v2.6-pro-ultraspeed
+# 已移除 MiniMax / 火山方舟 / 讯飞星火，只需配置 MiMo 一家
 ```
 
 ### 3. 启动服务
@@ -235,9 +236,10 @@ npm run build
 ## 技术亮点
 
 - **多智能体编排**: LangGraph StateGraph 10 节点 + 15 Agent 模块协同
+- **LLM 降级机制**: 唯一供应商小米 MiMo（主模型 `mimo-v2.6-flash`）→ 可选降级模型链 `MIMO_FALLBACK_MODELS` → 仍失败则各业务回退本地规则/模板（路径模板、评估规则引擎、行为规则），对用户只显示统一文案不透出供应商原始报错
 - **防幻觉机制**: PatternDetector + SourceValidator + LLMValidator 三层验证
 - **流式输出**: 9 个真流式端点 (对话/资源/练习/路径/画像评估/学习包/题库出题/错题分析/对话推荐)
-- **RAG 管道**: 文档解析 → 语义切片 → Embedding → 向量检索 → LLM 重排
+- **RAG 管道**: 文档解析 → 语义切片 → Embedding → 向量检索 → LLM 重排（Embedding 供应商已随 MiniMax 移除，当前默认降级为无检索对话）
 - **统一 SSE 工具**: 前后端统一流式处理，支持重试 + 指数退避 + 120s 超时
 - **评估报告 AI 化**: LLM 生成自然语言报告 + 趋势分析 + 知识点掌握度统计
 - **推荐系统**: 基于画像/评估/对话/题库/路径的多维度打分推荐
@@ -255,15 +257,10 @@ npm run build
 
 | 变量 | 说明 | 默认值 |
 |---|---|---|
-| `MINIMAX_API_KEY` | MiniMax API Key | - |
-| `SPARK_API_KEY` | 讯飞星火 API Key | - |
-| `MIMO_API_KEY` | 小米 MiMo API Key | - |
-| `MIMO_BASE_URL` | MiMo 中国集群地址 | https://token-plan-cn.xiaomimimo.com/v1 |
-| `MIMO_MODEL` | MiMo 模型名 | mimo-v2.5 |
-| `ARK_API_KEY` | 火山方舟 Ark API Key | - |
-| `ARK_BASE_URL` | 火山方舟 Ark 地址 | https://ark.cn-beijing.volces.com/api/plan/v3 |
-| `ARK_MODEL` | 火山方舟 Ark 模型名 | ark-code-latest |
-| `LLM_PROVIDER` | LLM 选择 (mimo/minimax/spark/ark) | 代码默认 ark，当前 .env 用 mimo |
+| `MIMO_API_KEY` | 小米 MiMo API Key（唯一 LLM 供应商） | - |
+| `MIMO_BASE_URL` | MiMo API 地址 | https://api.xiaomimimo.com/v1 |
+| `MIMO_MODEL` | 主模型（全小写） | mimo-v2.6-flash |
+| `MIMO_FALLBACK_MODELS` | 降级模型链，逗号分隔；留空=直接本地降级 | 空 |
 | `DATABASE_URL` | PostgreSQL 连接串 | postgresql+asyncpg://postgres:123456@localhost:5432/zhishu |
 | `REDIS_URL` | Redis 连接串 | redis://localhost:6379/0 |
 | `JWT_SECRET` | JWT 密钥 | your_jwt_secret_here |

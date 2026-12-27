@@ -1,68 +1,37 @@
 """向量化服务 — Embedding 生成
 
-使用 MiniMax-M3 的 embeddings API（OpenAI 兼容格式）。
+项目已移除 MiniMax，目前未接入可用的 Embedding 供应商，RAG 向量检索处于禁用状态。
+调用方（chat / tutor）会捕获异常并降级为无检索模式，不影响正常对话。
 """
 
-import httpx
-from app.core.config import settings
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+class EmbeddingUnavailableError(RuntimeError):
+    """Embedding 服务未配置 / 不可用"""
 
 
 class EmbeddingService:
-    """Embedding 向量化服务"""
+    """Embedding 向量化服务（RAG 禁用占位）"""
 
     def __init__(self, api_key: str = "", base_url: str = "", model: str = ""):
-        self.api_key = api_key or settings.MINIMAX_API_KEY
-        self.base_url = (base_url or settings.MINIMAX_BASE_URL).rstrip("/")
-        self.model = model or "embedding-01"
-        self._client: httpx.AsyncClient | None = None
-
-    async def _get_client(self) -> httpx.AsyncClient:
-        if self._client is None or self._client.is_closed:
-            self._client = httpx.AsyncClient(timeout=60.0)
-        return self._client
+        self.api_key = api_key
+        self.base_url = base_url
+        self.model = model
+        self.enabled = bool(api_key and base_url)
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
-        """将文本列表转换为向量列表
-
-        Args:
-            texts: 待向量化的文本列表
-
-        Returns:
-            向量列表，每个向量为 list[float]
-        """
-        client = await self._get_client()
-
-        payload = {
-            "model": self.model,
-            "input": texts,
-        }
-
-        resp = await client.post(
-            f"{self.base_url}/embeddings",
-            json=payload,
-            headers={
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json",
-            },
-        )
-        resp.raise_for_status()
-        data = resp.json()
-
-        embeddings = [item["embedding"] for item in data.get("data", [])]
-
-        if len(embeddings) != len(texts):
-            raise ValueError(f"期望 {len(texts)} 个向量，实际返回 {len(embeddings)} 个")
-
-        return embeddings
+        """未配置 Embedding 供应商时抛出 EmbeddingUnavailableError，由调用方降级"""
+        raise EmbeddingUnavailableError("RAG 向量检索未启用：未配置 Embedding 服务")
 
     async def embed_single(self, text: str) -> list[float]:
-        """单文本向量化"""
         results = await self.embed([text])
         return results[0]
 
     async def close(self):
-        if self._client and not self._client.is_closed:
-            await self._client.aclose()
+        return None
 
 
 embedding_service = EmbeddingService()

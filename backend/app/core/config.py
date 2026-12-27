@@ -16,28 +16,13 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "postgresql+asyncpg://postgres:password@localhost:5432/zhishu"
     REDIS_URL: str = "redis://localhost:6379/0"
 
-    # MiniMax-M3 (OpenAI 兼容格式)
-    MINIMAX_API_KEY: str = ""
-    MINIMAX_BASE_URL: str = "https://api.minimax.chat/v1"
-    MINIMAX_MODEL: str = "MiniMax-M3"
-
-    # 小米 MiMo v2.5 (OpenAI 兼容格式)
+    # ── LLM（项目唯一供应商：小米 MiMo，已移除 MiniMax / 火山方舟 / 讯飞星火）──
     MIMO_API_KEY: str = ""
-    MIMO_BASE_URL: str = "https://token-plan-cn.xiaomimimo.com/v1"
-    MIMO_MODEL: str = "mimo-v2.5-pro"
-
-    # 火山方舟 (Volcengine Ark，OpenAI 兼容，Bearer 认证)
-    ARK_API_KEY: str = ""
-    ARK_BASE_URL: str = "https://ark.cn-beijing.volces.com/api/plan/v3"
-    ARK_MODEL: str = "ark-code-latest"
-
-    # 讯飞星火 V4 (OpenAI 兼容格式)
-    SPARK_API_KEY: str = ""
-    SPARK_BASE_URL: str = "https://spark-api-open.xf-yun.com/v1"
-    SPARK_MODEL: str = "Spark-V4"
-
-    # LLM 选择: "minimax" / "spark" / "mimo" / "ark"
-    LLM_PROVIDER: str = "ark"
+    MIMO_BASE_URL: str = "https://api.xiaomimimo.com/v1"
+    # 主模型（第一模型）
+    MIMO_MODEL: str = "mimo-v2.6-flash"
+    # 降级模型链：主模型失败（限流/超时/5xx）时按顺序尝试；逗号分隔，留空 = 不做模型切换，直接走本地降级
+    MIMO_FALLBACK_MODELS: List[str] = []
 
     CORS_ORIGINS: List[str] = ["http://localhost:3000"]
 
@@ -52,6 +37,19 @@ class Settings(BaseSettings):
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
     def _parse_cors_origins(cls, v):
+        if isinstance(v, str):
+            v = v.strip()
+            if not v:
+                return []
+            if v.startswith("["):
+                return json.loads(v)
+            return [item.strip() for item in v.split(",") if item.strip()]
+        return v
+
+    @field_validator("MIMO_FALLBACK_MODELS", mode="before")
+    @classmethod
+    def _parse_fallback_models(cls, v):
+        """支持逗号分隔字符串或 JSON 数组；空串 -> []"""
         if isinstance(v, str):
             v = v.strip()
             if not v:

@@ -67,19 +67,11 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-zhishu_dev_password}@postgres:5432/${POSTGRES_DB:-zhishu}
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET（64 位随机十六进制）}
-      LLM_PROVIDER: ${LLM_PROVIDER:-mimo}
+      # LLM 唯一供应商：小米 MiMo（主模型 + 可选降级模型链）
       MIMO_API_KEY: ${MIMO_API_KEY:-}
-      MIMO_BASE_URL: ${MIMO_BASE_URL:-https://token-plan-cn.xiaomimimo.com/v1}
-      MIMO_MODEL: ${MIMO_MODEL:-mimo-v2.5}
-      MINIMAX_API_KEY: ${MINIMAX_API_KEY:-}
-      MINIMAX_BASE_URL: ${MINIMAX_BASE_URL:-https://api.minimax.chat/v1}
-      MINIMAX_MODEL: ${MINIMAX_MODEL:-MiniMax-M3}
-      ARK_API_KEY: ${ARK_API_KEY:-}
-      ARK_BASE_URL: ${ARK_BASE_URL:-https://ark.cn-beijing.volces.com/api/plan/v3}
-      ARK_MODEL: ${ARK_MODEL:-ark-code-latest}
-      SPARK_API_KEY: ${SPARK_API_KEY:-}
-      SPARK_BASE_URL: ${SPARK_BASE_URL:-https://spark-api-open.xf-yun.com/v1}
-      SPARK_MODEL: ${SPARK_MODEL:-Spark-V4}
+      MIMO_BASE_URL: ${MIMO_BASE_URL:-https://api.xiaomimimo.com/v1}
+      MIMO_MODEL: ${MIMO_MODEL:-mimo-v2.6-flash}
+      MIMO_FALLBACK_MODELS: ${MIMO_FALLBACK_MODELS:-}
       CORS_ORIGINS: '${CORS_ORIGINS:-["http://localhost:3000"]}'
       RATE_LIMIT_BACKEND: ${RATE_LIMIT_BACKEND:-redis}
       DEBUG: ${DEBUG:-false}

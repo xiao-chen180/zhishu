@@ -114,7 +114,7 @@ async def _handle_tutor_chat_stream(
                 chunks = await vector_store.search(rag_db, query_embedding, top_k=5)
             context_chunks = chunks
         except Exception as e:
-            logger.error("[chat/stream] RAG 检索失败: %s", e)
+            logger.info("[chat/stream] RAG 检索跳过（已降级为无检索对话）: %s", e)
 
         user_prompt = tutor_agent._build_prompt(
             last_msg, context_chunks, student_profile, output_format="text"
