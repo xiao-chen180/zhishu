@@ -1,6 +1,6 @@
 # 多智能体协同升级方案 — LangGraph StateGraph
 
-> 基于赛题 A3 需求 + 当前代码现状，将 Master Agent 从"if-else 路由"升级为真多智能体编排。
+> 基于项目需求 + 当前代码现状，将 Master Agent 从"if-else 路由"升级为真多智能体编排。
 > **最后更新**：2026-07-18 — 实际实现：**10 节点** StateGraph（intent_recognition → task_planning → conditional_route → 6 Agent → result_aggregation → response_generation），17 个 Agent 模块已全部落地（含 learning_path_agent + wrong_question_agent + scoring_agent）。
 
 ---
@@ -15,7 +15,7 @@
      → 返回
 ```
 
-**问题**：一次请求只走一个 Agent，无任务拆解、无并行、无结果聚合、无 Agent 间通信。赛题文档（`docs/赛题需求` Line 336）明确警告："不能是几个 if-else 调不同 Prompt"。
+**问题**：一次请求只走一个 Agent，无任务拆解、无并行、无结果聚合、无 Agent 间通信。目标是避免"几个 if-else 调不同 Prompt"的伪多智能体。
 
 ### 1.2 现有资产（不用重写）
 

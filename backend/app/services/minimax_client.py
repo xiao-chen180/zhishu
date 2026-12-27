@@ -1,6 +1,6 @@
 """MiniMax-M3 客户端 (OpenAI 兼容格式)
 
-开发阶段临时使用，上线前替换为讯飞星火 V4。
+通过 LLM_PROVIDER=minimax 切换使用。
 MiniMax 使用 OpenAI 兼容 API: /v1/chat/completions
 """
 

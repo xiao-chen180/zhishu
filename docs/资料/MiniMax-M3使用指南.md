@@ -1,9 +1,9 @@
 # MiniMax-M3 LLM 使用指南
 
-> **状态**: 开发阶段临时使用，上线前替换为讯飞星火 V4
+> **状态**: 可选 LLM 客户端，通过 `LLM_PROVIDER=minimax` 启用
 > **记录时间**: 2026-06-08
 >
-> **最后核验**: 2026-07-02 — base_url 仍为 `https://api.minimax.chat/v1`（**没有 `i`**，不是 `minimaxi`）；比赛前 1 个环境变量 `LLM_PROVIDER=spark` 切星火 V4
+> **最后核验**: 2026-07-02 — base_url 仍为 `https://api.minimax.chat/v1`（**没有 `i`**，不是 `minimaxi`）；切换提供商只需设置环境变量 `LLM_PROVIDER`
 
 ## 概述
 

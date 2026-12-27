@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "postgresql+asyncpg://postgres:password@localhost:5432/zhishu"
     REDIS_URL: str = "redis://localhost:6379/0"
 
-    # MiniMax-M3 (OpenAI 兼容格式，开发阶段用；上线前替换为讯飞星火 V4)
+    # MiniMax-M3 (OpenAI 兼容格式)
     MINIMAX_API_KEY: str = ""
     MINIMAX_BASE_URL: str = "https://api.minimax.chat/v1"
     MINIMAX_MODEL: str = "MiniMax-M3"
@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     ARK_BASE_URL: str = "https://ark.cn-beijing.volces.com/api/plan/v3"
     ARK_MODEL: str = "ark-code-latest"
 
-    # 讯飞星火 V4 (上线前切换)
+    # 讯飞星火 V4 (OpenAI 兼容格式)
     SPARK_API_KEY: str = ""
     SPARK_BASE_URL: str = "https://spark-api-open.xf-yun.com/v1"
     SPARK_MODEL: str = "Spark-V4"
@@ -53,4 +53,3 @@ if not settings.JWT_SECRET:
         "[config] JWT_SECRET 未设置，已生成临时开发密钥（重启后失效）。"
         "生产部署必须在 .env 配置 JWT_SECRET。"
     )
-

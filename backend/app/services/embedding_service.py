@@ -1,7 +1,6 @@
 """向量化服务 — Embedding 生成
 
-开发阶段用 MiniMax-M3 的 embeddings API（OpenAI 兼容格式）。
-上线前切换为讯飞星火 Embedding。
+使用 MiniMax-M3 的 embeddings API（OpenAI 兼容格式）。
 """
 
 import httpx

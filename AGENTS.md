@@ -1,6 +1,6 @@
 # AGENTS.md — 智枢 (ZhiShu)
 
-中国软件杯 A3 赛题：多智能体个性化学习资源生成系统。
+多智能体个性化学习资源生成系统（个人项目）。
 
 **首次进入**: 先读 `CLAUDE.md`（架构 + 已修复 + 技术栈），再看 `开发进度.md`（实时进度）。
 
@@ -31,7 +31,7 @@
 
 ## 硬约束
 
-- **LLM**: 当前用小米 MiMo v2.5（`LLM_PROVIDER=mimo`，`api-key` 头认证）。备选：MiniMax-M3（`minimax`）/ 讯飞星火 V4（`spark`）。比赛前切星火：`LLM_PROVIDER=spark` + `SPARK_API_KEY=xxx`。讯飞鉴权只用 `Authorization: Bearer {api_key}`，不拼 api_secret。
+- **LLM**: 当前用小米 MiMo v2.5（`LLM_PROVIDER=mimo`，`api-key` 头认证）。可切换：MiniMax-M3（`minimax`）/ 讯飞星火 V4（`spark`）/ 火山方舟 Ark（`ark`）。讯飞鉴权只用 `Authorization: Bearer {api_key}`，不拼 api_secret。
 - **禁用** Google Fonts / Vercel / Sentry / OpenAI（中国不可达）。字体走 `frontend/src/app/fonts/` 本地 woff + `next/font/local`。
 - **pip** 加 `-i https://pypi.tuna.tsinghua.edu.cn/simple`；npm 走 `frontend/.npmrc` 的 `registry.npmmirror.com`。
 - **端口**: 后端 **8001**（不要 8000），前端 3000。`api.ts:3` 的 `BASE_URL` 已同步。用 `start.ps1` 一键启动，`stop.ps1` 一键停止。
@@ -139,10 +139,11 @@ cd frontend && npm run build                       # 28 页面
 
 ## 提交规范
 
+- **每次修改验证通过后自动提交并推送到 `origin main`**（https://github.com/xiao-chen180/zhishu.git，账号 `xiao-chen180`），无需再询问用户；提交前确认不包含 `.env` / API 密钥 / `venv/` / `node_modules/` 等敏感或无关文件
 - `feat:` / `fix:` / `refactor:` / `docs:` / `chore:` / `test:` 开头
-- 涉及评分项（流式/防幻觉/多智能体/RAG）附 1-2 句说明
-- 前端改动需 `npm run lint` 0 errors + `npm run build` 28 页面通过
-- 比赛前**必做**：`.env` 改 `LLM_PROVIDER=spark` + 跑 `tests/smoke_test` 验证星火路径
+- 涉及核心能力（流式/防幻觉/多智能体/RAG）附 1-2 句说明
+- 前端改动需 `npm run lint` 0 errors + `npm run build` 全部路由通过
+- 改动核心链路后跑一遍 `tests/smoke_test` 验证端到端（需后端与数据库已启动）
 
 ---
 
@@ -359,4 +360,3 @@ c49a484 fix: 错题本 snapshot 补全 exercise_type + _to_dto type 提取修复
 
 **核心问题**：项目主体质量很高，重复**集中于"边界场景"**——个别特殊服务/页面跳出现有基础设施。
 P0 已全部修完，死代码已全部清理，前端/后端架构统一性达到生产级水平。
-

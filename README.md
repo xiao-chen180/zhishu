@@ -1,6 +1,6 @@
-# 智枢 (SmartHub) - 多智能体个性化学习资源生成系统
+# 智枢 (SmartHub) - 多智能体个性化学习系统
 
-> 第十五届中国软件杯 A3 赛题。基于大模型的个性化资源生成与学习多智能体系统。
+> 基于大模型的个性化资源生成与学习多智能体系统 · 个人项目
 
 ## 项目简介
 
@@ -8,11 +8,11 @@
 
 ### 核心功能
 
-- **F1 对话式画像 (35%)** — 7 维学生画像评估（理解力/记忆力/应用转化/想象力/专注力/知识基础/学习目标）
-- **F2 多智能体资源生成 (45%)** — 15 Agent 协同生成学习资源（含防幻觉三层验证）
-- **F3 学习路径规划** — DAG 可视化路径 + 每日学习计划
-- **F4 智能辅导** — RAG 问答 + 多轮对话上下文
-- **F5 效果评估** — LLM 生成评估报告 + 趋势分析
+- **对话式画像** — 7 维学生画像评估（理解力/记忆力/应用转化/想象力/专注力/知识基础/学习目标）
+- **多智能体资源生成** — 15 Agent 协同生成学习资源（含防幻觉三层验证）
+- **学习路径规划** — DAG 可视化路径 + 每日学习计划
+- **智能辅导** — RAG 问答 + 多轮对话上下文
+- **效果评估** — LLM 生成评估报告 + 趋势分析
 - **学习计划** — AI 生成学习路径 + 节点状态管理 + 测验解锁机制 + 综合测试
 - **错题本** — AI 错因分析(5类错误) + 同类题推荐 + 掌握度算法 + /tiku 答错自动收录
 - **资源中心** — AI 生成 + 手动创建 + 进度动画 + 保存功能 + 我的资源 + 资源详情
@@ -26,12 +26,12 @@
 | 前端 | Next.js (App Router) + Tailwind CSS + TypeScript | 14.2.5 |
 | 后端 | FastAPI + SQLAlchemy 2.0 async + asyncpg | 0.136 |
 | Agent | LangGraph StateGraph (10 节点编排 + MessageBus 通信) | 15 Agent |
-| LLM | 三客户端：小米 MiMo v2.5 (当前) / MiniMax-M3 / 讯飞星火 V4 | - |
+| LLM | 多客户端可切换：小米 MiMo v2.5 (当前) / 火山方舟 Ark / MiniMax-M3 / 讯飞星火 V4 | - |
 | 数据库 | PostgreSQL 18 (13 张表) + Redis | - |
 | 向量库 | pgvector (JSONB 降级方案) | - |
 | 异步任务 | Celery (Redis broker) | - |
 | **前端 AI** | **@tensorflow/tfjs 4.22 + @tensorflow-models/pose-detection 2.1（MoveNet Lightning · 自习模式）** | **~3MB 模型 · 浏览器本地推理** |
-| 测试 | pytest (106 个测试) + 端到端冒烟测试 | - |
+| 测试 | pytest (114 个测试) + 端到端冒烟测试 | - |
 
 ## 项目结构
 
@@ -102,7 +102,7 @@ ZhiShu/
 │       ├── models/                # 13 个数据模型
 │       ├── tasks/                 # Celery 异步任务
 │       └── core/                  # 核心模块 (配置/数据库/安全/Agent 指标)
-├── tests/                         # 106 pytest + 冒烟测试
+├── tests/                         # pytest 单元测试 + 冒烟测试
 ├── docs/                          # 设计文档
 ├── scripts/                       # 数据库初始化脚本
 ├── docker-compose.yml             # Docker 编排
@@ -172,7 +172,7 @@ npm run dev
 | 管理端 | http://localhost:3000/admin/login | admin / admin123 |
 | API 文档 | http://localhost:8001/docs | - |
 
-## 演示流程
+## 使用流程
 
 ### 学生端
 
@@ -215,7 +215,7 @@ npm run dev
 ## 测试
 
 ```bash
-# 单元测试 (110 pytest)
+# 单元测试
 cd backend
 python -m pytest tests/ -v
 
@@ -260,7 +260,10 @@ npm run build
 | `MIMO_API_KEY` | 小米 MiMo API Key | - |
 | `MIMO_BASE_URL` | MiMo 中国集群地址 | https://token-plan-cn.xiaomimimo.com/v1 |
 | `MIMO_MODEL` | MiMo 模型名 | mimo-v2.5 |
-| `LLM_PROVIDER` | LLM 选择 (mimo/minimax/spark) | mimo |
+| `ARK_API_KEY` | 火山方舟 Ark API Key | - |
+| `ARK_BASE_URL` | 火山方舟 Ark 地址 | https://ark.cn-beijing.volces.com/api/plan/v3 |
+| `ARK_MODEL` | 火山方舟 Ark 模型名 | ark-code-latest |
+| `LLM_PROVIDER` | LLM 选择 (mimo/minimax/spark/ark) | 代码默认 ark，当前 .env 用 mimo |
 | `DATABASE_URL` | PostgreSQL 连接串 | postgresql+asyncpg://postgres:123456@localhost:5432/zhishu |
 | `REDIS_URL` | Redis 连接串 | redis://localhost:6379/0 |
 | `JWT_SECRET` | JWT 密钥 | your_jwt_secret_here |
@@ -272,6 +275,6 @@ npm run build
 - [开发进度.md](开发进度.md) — 实时进度跟踪
 - [SMOKE_TEST_REPORT.md](SMOKE_TEST_REPORT.md) — 冒烟测试记录
 
-## 许可证
+## 说明
 
-本项目为第十五届中国软件杯参赛作品。
+本项目为个人学习项目，仅供学习交流使用。

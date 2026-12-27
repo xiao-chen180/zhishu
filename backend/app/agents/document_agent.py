@@ -3,7 +3,7 @@
 根据学生画像、知识点和 variant，生成结构化的学习材料：
 - variant: deep=深度全面讲解 / concise=三句话速记 / multi_impl=多实现对比
 
-包含防幻觉验证（N3 评分项）。
+包含防幻觉验证（三层校验）。
 """
 
 import re

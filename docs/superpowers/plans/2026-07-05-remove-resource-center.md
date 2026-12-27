@@ -46,11 +46,11 @@
 - [ ] **Step 1: 删除 resources 目录下所有子文件（保留目录本身）**
 
 ```powershell
-Remove-Item -Recurse -Force "D:\桌面\软件杯项目\ZhiShu\frontend\src\app\resources\hooks"
-Remove-Item -Recurse -Force "D:\桌面\软件杯项目\ZhiShu\frontend\src\app\resources\components"
-Remove-Item -Recurse -Force "D:\桌面\软件杯项目\ZhiShu\frontend\src\app\resources\learn"
-Remove-Item -Force "D:\桌面\软件杯项目\ZhiShu\frontend\src\app\resources\loading.tsx"
-Remove-Item -Force "D:\桌面\软件杯项目\ZhiShu\frontend\src\app\resources\types.ts"
+Remove-Item -Recurse -Force "D:\桌面\项目\ZhiShu\frontend\src\app\resources\hooks"
+Remove-Item -Recurse -Force "D:\桌面\项目\ZhiShu\frontend\src\app\resources\components"
+Remove-Item -Recurse -Force "D:\桌面\项目\ZhiShu\frontend\src\app\resources\learn"
+Remove-Item -Force "D:\桌面\项目\ZhiShu\frontend\src\app\resources\loading.tsx"
+Remove-Item -Force "D:\桌面\项目\ZhiShu\frontend\src\app\resources\types.ts"
 ```
 
 - [ ] **Step 2: 用占位页替换 page.tsx**
@@ -190,7 +190,7 @@ export default function ResourcesPage() {
 - [ ] **Step 1: 删除 resource.py**
 
 ```powershell
-Remove-Item -Force "D:\桌面\软件杯项目\ZhiShu\backend\app\api\resource.py"
+Remove-Item -Force "D:\桌面\项目\ZhiShu\backend\app\api\resource.py"
 ```
 
 - [ ] **Step 2: 从 main.py 移除 resource 路由注册**
@@ -214,9 +214,9 @@ app.include_router(resource.router, prefix="/api/v1/resource", tags=["资源生�
 - [ ] **Step 1: 删除三个模型文件**
 
 ```powershell
-Remove-Item -Force "D:\桌面\软件杯项目\ZhiShu\backend\app\models\resource.py"
-Remove-Item -Force "D:\桌面\软件杯项目\ZhiShu\backend\app\models\exercise.py"
-Remove-Item -Force "D:\桌面\软件杯项目\ZhiShu\backend\app\models\exercise_bank.py"
+Remove-Item -Force "D:\桌面\项目\ZhiShu\backend\app\models\resource.py"
+Remove-Item -Force "D:\桌面\项目\ZhiShu\backend\app\models\exercise.py"
+Remove-Item -Force "D:\桌面\项目\ZhiShu\backend\app\models\exercise_bank.py"
 ```
 
 - [ ] **Step 2: 清理 __init__.py**
@@ -331,7 +331,7 @@ __all__ = [
 - [ ] **Step 1: 删除 admin_exercises.py**
 
 ```powershell
-Remove-Item -Force "D:\桌面\软件杯项目\ZhiShu\backend\app\api\admin_exercises.py"
+Remove-Item -Force "D:\桌面\项目\ZhiShu\backend\app\api\admin_exercises.py"
 ```
 
 - [ ] **Step 2: 从 main.py 移除路由注册**
@@ -387,9 +387,9 @@ DROP TABLE IF EXISTS resources CASCADE;
 - [ ] **Step 1: 删除预置资源脚本**
 
 ```powershell
-Remove-Item -Force "D:\桌面\软件杯项目\ZhiShu\backend\scripts\init_preset_resources.py"
-Remove-Item -Force "D:\桌面\软件杯项目\ZhiShu\backend\scripts\init_preset_resources.sql"
-Remove-Item -Force "D:\桌面\软件杯项目\ZhiShu\backend\scripts\migrate_resource_favorite.sql"
+Remove-Item -Force "D:\桌面\项目\ZhiShu\backend\scripts\init_preset_resources.py"
+Remove-Item -Force "D:\桌面\项目\ZhiShu\backend\scripts\init_preset_resources.sql"
+Remove-Item -Force "D:\桌面\项目\ZhiShu\backend\scripts\migrate_resource_favorite.sql"
 ```
 
 - [ ] **Step 2: 清理迁移脚本中的资源相关内容**
@@ -409,8 +409,8 @@ Remove-Item -Force "D:\桌面\软件杯项目\ZhiShu\backend\scripts\migrate_res
 - [ ] **Step 1: 删除 debug 脚本**
 
 ```powershell
-Remove-Item -Force "D:\桌面\软件杯项目\ZhiShu\backend\tests\debug_resource.py"
-Remove-Item -Force "D:\桌面\软件杯项目\ZhiShu\backend\tests\debug_exercise.py"
+Remove-Item -Force "D:\桌面\项目\ZhiShu\backend\tests\debug_resource.py"
+Remove-Item -Force "D:\桌面\项目\ZhiShu\backend\tests\debug_exercise.py"
 ```
 
 - [ ] **Step 2: 清理 smoke_test.py 和 test_api.py 中的资源测试**
@@ -422,7 +422,7 @@ Remove-Item -Force "D:\桌面\软件杯项目\ZhiShu\backend\tests\debug_exercis
 - [ ] **Step 1: 前端编译检查**
 
 ```powershell
-cd "D:\桌面\软件杯项目\ZhiShu\frontend"
+cd "D:\桌面\项目\ZhiShu\frontend"
 npm run lint
 npm run build
 ```
@@ -432,7 +432,7 @@ npm run build
 - [ ] **Step 2: 后端启动检查**
 
 ```powershell
-cd "D:\桌面\软件杯项目\ZhiShu\backend"
+cd "D:\桌面\项目\ZhiShu\backend"
 venv\Scripts\python -c "from app.main import app; print('OK')"
 ```
 

@@ -1,6 +1,6 @@
 """防幻觉服务 — 三层验证
 
-N3 评分项：防止 LLM 生成虚假信息。
+防止 LLM 生成虚假信息。
 1. PatternDetector: 正则模式检测（年份、期刊、百分比等捏造）
 2. SourceValidator: 来源引用验证
 3. LLMValidator: LLM 语义一致性校验

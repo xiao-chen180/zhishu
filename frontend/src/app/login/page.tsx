@@ -276,7 +276,7 @@ export default function LoginPage() {
             <span className="tech-tag">Next.js</span>
             <span className="tech-tag">LangGraph</span>
             <span className="tech-tag">PostgreSQL</span>
-            <span className="tech-tag">讯飞星火 4.0</span>
+            <span className="tech-tag">MiMo v2.5</span>
           </div>
         </div>
 
@@ -534,7 +534,7 @@ export default function LoginPage() {
               <div className="form-footer">
                 登录即表示你同意 <a href="#">服务条款</a> 和 <a href="#">隐私政策</a>
                 <br />
-                <span style={{ marginTop: '4px', display: 'inline-block' }}>智枢 SmartHub · 第十五届中国软件杯 A3 赛题</span>
+                <span style={{ marginTop: '4px', display: 'inline-block' }}>智枢 SmartHub · 多智能体个性化学习系统</span>
                 <a href="/admin/login" style={{ fontSize: 12, opacity: 0.5, marginTop: 6, display: 'inline-block' }}>管理员入口 →</a>
               </div>
             </div>

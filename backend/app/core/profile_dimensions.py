@@ -1,6 +1,6 @@
 """7-dimension profile definitions — shared across agents."""
 
-# 7 个维度（符合赛题要求 ≥ 6 个维度）
+# 7 个学习画像维度
 DIMENSIONS = [
     "comprehension",
     "memory",
