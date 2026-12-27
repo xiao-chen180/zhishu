@@ -1,11 +1,15 @@
+import json
 import logging
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import List
 
 logger = logging.getLogger(__name__)
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="allow")
+    # enable_decoding=False：复杂字段由下面的 validator 自行解析，
+    # 让 CORS_ORIGINS 同时支持 JSON 数组和逗号分隔两种写法
+    model_config = SettingsConfigDict(env_file=".env", extra="allow", enable_decoding=False)
     PROJECT_NAME: str = "智枢(SmartHub)"
     VERSION: str = "1.0.0"
 
@@ -37,10 +41,25 @@ class Settings(BaseSettings):
 
     CORS_ORIGINS: List[str] = ["http://localhost:3000"]
 
+    # 限流后端: "memory"（进程内，单 worker 有效）/ "redis"（多 worker/多实例共享）
+    RATE_LIMIT_BACKEND: str = "memory"
+
     # JWT 签名密钥。生产环境 .env 必须设置；开发环境若无则用强随机密钥兜底
     JWT_SECRET: str = ""
 
     DEBUG: bool = False
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def _parse_cors_origins(cls, v):
+        if isinstance(v, str):
+            v = v.strip()
+            if not v:
+                return []
+            if v.startswith("["):
+                return json.loads(v)
+            return [item.strip() for item in v.split(",") if item.strip()]
+        return v
 
 
 settings = Settings()

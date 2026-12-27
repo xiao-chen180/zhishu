@@ -1,4 +1,8 @@
 # ===== Python / Backend =====
+# 根目录 .env（Docker Compose 读取，含真实密钥，绝不入库）
+.env
+.env.*
+!.env.example
 backend/venv/
 backend/.venv/
 backend/env/

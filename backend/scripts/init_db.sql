@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS students (
     student_no VARCHAR(50) UNIQUE,
     password_hash VARCHAR(255),
     name VARCHAR(100) NOT NULL,
+    phone VARCHAR(20) UNIQUE,
     email VARCHAR(255) UNIQUE,
     major VARCHAR(100),
     grade VARCHAR(50),
@@ -44,6 +45,7 @@ CREATE TABLE IF NOT EXISTS student_profiles (
     background JSONB NOT NULL DEFAULT '{}',
     assessment_status VARCHAR(20) NOT NULL DEFAULT 'pending',
     assess_session_id UUID,
+    last_analyzed_at TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT now()
 );
@@ -91,7 +93,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     session_id UUID NOT NULL,
     role VARCHAR(20) NOT NULL,
-    content VARCHAR(10000) NOT NULL,
+    content TEXT NOT NULL,
     metadata JSONB DEFAULT '{}',
     created_at TIMESTAMP WITH TIME ZONE DEFAULT now()
 );
@@ -186,12 +188,96 @@ CREATE TABLE IF NOT EXISTS exercise_bank (
     knowledge_point VARCHAR(200),
     source VARCHAR(50) DEFAULT 'manual',
     is_active BOOLEAN DEFAULT true,
-    created_by VARCHAR(50),
+    created_by UUID,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_exercise_bank_knowledge_point ON exercise_bank(knowledge_point);
 CREATE INDEX IF NOT EXISTS idx_exercise_bank_is_active ON exercise_bank(is_active);
+
+-- 学习计划（study_plans / study_plan_steps / learning_path_plans）
+CREATE TABLE IF NOT EXISTS study_plans (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    student_id UUID NOT NULL,
+    knowledge_point VARCHAR(200) NOT NULL,
+    title VARCHAR(300),
+    description TEXT,
+    status VARCHAR(20) NOT NULL DEFAULT 'planning',
+    total_steps INTEGER NOT NULL DEFAULT 0,
+    completed_steps INTEGER NOT NULL DEFAULT 0,
+    estimated_minutes INTEGER,
+    actual_minutes INTEGER,
+    difficulty VARCHAR(20),
+    prerequisites JSONB DEFAULT '[]'::jsonb,
+    ai_generated JSONB DEFAULT '{}'::jsonb,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    completed_at TIMESTAMP WITH TIME ZONE
+);
+CREATE INDEX IF NOT EXISTS idx_sp_student ON study_plans(student_id);
+CREATE INDEX IF NOT EXISTS idx_sp_status ON study_plans(status);
+
+CREATE TABLE IF NOT EXISTS study_plan_steps (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    plan_id UUID NOT NULL REFERENCES study_plans(id) ON DELETE CASCADE,
+    "order" INTEGER NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    description TEXT,
+    estimated_minutes INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    resource_id UUID,
+    exercise_ids JSONB DEFAULT '[]'::jsonb,
+    step_type VARCHAR(30),
+    content_hint TEXT,
+    completed_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_sps_plan ON study_plan_steps(plan_id);
+CREATE INDEX IF NOT EXISTS idx_sps_status ON study_plan_steps(status);
+
+CREATE TABLE IF NOT EXISTS learning_path_plans (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    student_id UUID NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    title VARCHAR(500) NOT NULL DEFAULT '',
+    description TEXT,
+    nodes JSONB DEFAULT '[]'::jsonb,
+    status VARCHAR(20) NOT NULL DEFAULT 'active',
+    ai_generated JSONB DEFAULT '{}'::jsonb,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_lpp_student ON learning_path_plans(student_id);
+CREATE INDEX IF NOT EXISTS idx_lpp_status ON learning_path_plans(status);
+
+-- 错题本（含题目快照与来源字段）
+CREATE TABLE IF NOT EXISTS wrong_questions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    student_id UUID NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    exercise_id UUID REFERENCES exercises(id) ON DELETE CASCADE,
+    exercise_bank_id UUID REFERENCES exercise_bank(id) ON DELETE SET NULL,
+    source_type VARCHAR(20) NOT NULL DEFAULT 'exercise',
+    question_snapshot JSONB,
+    wrong_answer TEXT NOT NULL,
+    correct_answer TEXT,
+    error_type VARCHAR(50) DEFAULT 'unknown',
+    error_analysis TEXT,
+    ai_explanation TEXT,
+    similar_exercises JSONB DEFAULT '[]'::jsonb,
+    mastery_level INTEGER DEFAULT 0 CHECK (mastery_level >= 0 AND mastery_level <= 100),
+    review_count INTEGER DEFAULT 0,
+    correct_count INTEGER DEFAULT 0,
+    is_mastered BOOLEAN DEFAULT FALSE,
+    last_reviewed_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_wq_student ON wrong_questions(student_id);
+CREATE INDEX IF NOT EXISTS idx_wq_mastered ON wrong_questions(is_mastered);
+CREATE INDEX IF NOT EXISTS idx_wq_error_type ON wrong_questions(error_type);
+CREATE INDEX IF NOT EXISTS idx_wq_exercise_bank ON wrong_questions(exercise_bank_id);
+CREATE INDEX IF NOT EXISTS idx_wq_source_type ON wrong_questions(source_type);
+CREATE INDEX IF NOT EXISTS idx_wq_created_at ON wrong_questions(created_at DESC);
 
 -- 6. 完成
 \echo '✅ 数据库 zhishu 初始化完成'
@@ -199,6 +285,7 @@ CREATE INDEX IF NOT EXISTS idx_exercise_bank_is_active ON exercise_bank(is_activ
 \echo '   learning_paths / chat_sessions / chat_messages'
 \echo '   learning_records / learning_activity_logs / evaluation_reports'
 \echo '   resources / exercises / exercise_bank'
+\echo '   study_plans / study_plan_steps / learning_path_plans / wrong_questions'
 
 -- 7. 初始化默认管理员账号（密码: admin123）
 -- bcrypt 哈希: $2b$12$aUqTTt5KCfd1zGXqZoQaieRPYuoNXKCM/do3wrjcEK4yCqEij/yUS
