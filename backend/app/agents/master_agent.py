@@ -91,13 +91,23 @@ def _quick_route(msg: str) -> str | None:
             if re.search(pattern, msg_lower):
                 return intent
 
-    # 单一意图（tutor 的关键词需要排除已匹配复合意图的情况）
-    # tutor 关键词较宽泛，放最后检查
-    non_tutor_intents = ["profile", "mindmap", "exercise", "path", "document", "audio"]
-    for intent in non_tutor_intents:
+    # 非 tutor/非 document 单意图先匹配（避免“怎么规划学习路径”被误判为 tutor）
+    for intent in ["profile", "mindmap", "exercise", "path", "audio"]:
         keywords = _QUICK_ROUTE_MAP.get(intent, [])
         if any(w in msg_lower for w in keywords):
             return intent
+
+    # 短问答（含“解释/讲解/介绍一下”）优先 tutor 真流式；仅明确要求文档资料才走 document
+    doc_request_words = ["教程", "学习材料", "学习文档", "资料", "笔记", "详细讲解", "系统讲解", "总结一下", "整理一份"]
+    question_words = ["为什么", "怎么", "什么", "如何", "原理", "区别", "对比", "比较", "等于", "多少", "几", "？", "?", "请问"]
+    is_question = any(w in msg_lower for w in question_words)
+    has_doc_request = any(w in msg_lower for w in doc_request_words)
+    if is_question and not has_doc_request:
+        return "tutor"
+
+    document_keywords = _QUICK_ROUTE_MAP.get("document", [])
+    if any(w in msg_lower for w in document_keywords):
+        return "document"
 
     # tutor 最后检查（避免"讲解...并出题"被误判为 tutor）
     tutor_keywords = _QUICK_ROUTE_MAP.get("tutor", [])

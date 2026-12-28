@@ -64,7 +64,8 @@ async def create_study_plan(
         )
         return {"success": True, "data": plan}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"创建学习计划失败: {str(e)}")
+        logger.exception("[study_plan] 创建学习计划失败: %s", e)
+        raise HTTPException(status_code=500, detail="创建学习计划失败，请稍后重试")
 
 
 @router.get("/list")
@@ -82,7 +83,8 @@ async def get_study_plans(
         )
         return {"success": True, "data": plans}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"获取计划列表失败: {str(e)}")
+        logger.exception("[study_plan] 获取计划列表失败: %s", e)
+        raise HTTPException(status_code=500, detail="获取计划列表失败，请稍后重试")
 
 
 @router.get("/{plan_id}")
@@ -91,16 +93,19 @@ async def get_study_plan(
     current_user: Student = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """获取学习计划详情"""
+    """获取学习计划详情（仅本人可查看）"""
     try:
-        plan = await study_plan_service.get_study_plan(db=db, plan_id=plan_id)
+        plan = await study_plan_service.get_study_plan(
+            db=db, plan_id=plan_id, student_id=str(current_user.id)
+        )
         if not plan:
             raise HTTPException(status_code=404, detail="学习计划不存在")
         return {"success": True, "data": plan}
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"获取计划详情失败: {str(e)}")
+    except Exception:
+        logger.exception("[study_plan] 获取计划详情失败 plan_id=%s", plan_id)
+        raise HTTPException(status_code=500, detail="获取计划详情失败，请稍后重试")
 
 
 @router.post("/{plan_id}/complete-step")
@@ -110,16 +115,20 @@ async def complete_study_step(
     current_user: Student = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """完成学习步骤"""
+    """完成学习步骤（仅本人计划，重复提交幂等）"""
     try:
         result = await study_plan_service.complete_step(
             db=db,
             plan_id=plan_id,
-            step_id=req.step_id
+            step_id=req.step_id,
+            student_id=str(current_user.id),
         )
         return {"success": True, "data": result}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"完成步骤失败: {str(e)}")
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception:
+        logger.exception("[study_plan] 完成步骤失败 plan_id=%s", plan_id)
+        raise HTTPException(status_code=500, detail="完成步骤失败，请稍后重试")
 
 
 @router.post("/generate-path")
@@ -138,7 +147,8 @@ async def generate_learning_path(
         )
         return {"success": True, "data": path}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"生成学习路径失败: {str(e)}")
+        logger.exception("[study_plan] 生成学习路径失败: %s", e)
+        raise HTTPException(status_code=500, detail="生成学习路径失败，请稍后重试")
 
 
 @router.get("/paths/list")
@@ -154,7 +164,8 @@ async def get_learning_paths(
         )
         return {"success": True, "data": paths}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"获取学习路径失败: {str(e)}")
+        logger.exception("[study_plan] 获取学习路径失败: %s", e)
+        raise HTTPException(status_code=500, detail="获取学习路径失败，请稍后重试")
 
 
 @router.post("/paths/{path_id}/nodes/{node_id}/complete")
@@ -223,14 +234,16 @@ async def complete_node(
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"更新节点状态失败: {str(e)}")
+        logger.exception("[study_plan] 更新节点状态失败: %s", e)
+        raise HTTPException(status_code=500, detail="更新节点状态失败，请稍后重试")
 
 
 @router.post("/learning-guide")
 async def generate_learning_guide(
     req: LearningGuideRequest,
+    current_user: Student = Depends(get_current_user),
 ):
-    """生成结构化学习指引（LearningGuideAgent专用）"""
+    """生成结构化学习指引（LearningGuideAgent专用，需登录）"""
     t0 = time.time()
     try:
         guide = await learning_guide_agent.generate(
@@ -241,4 +254,5 @@ async def generate_learning_guide(
         return {"success": True, "data": guide}
     except Exception as e:
         agent_metrics.record("learning_guide", False, (time.time() - t0) * 1000)
-        raise HTTPException(status_code=500, detail=f"生成学习指引失败: {str(e)}")
+        logger.exception("[study_plan] 生成学习指引失败: %s", e)
+        raise HTTPException(status_code=500, detail="生成学习指引失败，请稍后重试")

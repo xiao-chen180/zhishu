@@ -49,7 +49,7 @@ ZhiShu/
 │   ├── app/models/                  # 13 个数据模型
 │   ├── app/tasks/                   # Celery 异步任务
 │   └── app/core/                    # 核心模块 (配置/数据库/安全)
-├── tests/                           # 106 pytest + 冒烟测试
+├── tests/                           # 153 pytest + 冒烟测试
 ├── docs/                            # 设计文档
 ├── scripts/                         # 数据库初始化脚本
 ├── docker-compose.yml               # Docker 编排
@@ -94,7 +94,7 @@ cd backend && celery -A app.core.celery_config worker --loglevel=info
 cd backend && celery -A app.core.celery_config beat --loglevel=info
 
 # 测试
-cd backend && python -m pytest tests/ -v          # 106 pytest
+cd backend && python -m pytest tests/ -v          # 153 pytest
 cd backend && python -m tests.smoke_test           # 端到端 9 API
 cd frontend && npm run lint                        # 0 errors
 cd frontend && npm run build                       # 28 页面

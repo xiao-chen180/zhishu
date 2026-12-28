@@ -112,12 +112,18 @@ class StudyPlanService:
             await db.rollback()
             raise
 
-    async def get_study_plan(self, db: AsyncSession, plan_id: str) -> Optional[Dict[str, Any]]:
-        """获取学习计划详情"""
+    async def get_study_plan(
+        self,
+        db: AsyncSession,
+        plan_id: str,
+        student_id: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """获取学习计划详情；传入 student_id 时同时校验归属（越权按不存在处理）"""
         try:
-            result = await db.execute(
-                select(StudyPlan).where(StudyPlan.id == uuid.UUID(plan_id))
-            )
+            query = select(StudyPlan).where(StudyPlan.id == uuid.UUID(plan_id))
+            if student_id is not None:
+                query = query.where(StudyPlan.student_id == uuid.UUID(student_id))
+            result = await db.execute(query)
             plan = result.scalar_one_or_none()
             
             if not plan:
@@ -223,84 +229,123 @@ class StudyPlanService:
             return []
 
     async def complete_step(
-        self, 
-        db: AsyncSession, 
-        plan_id: str, 
-        step_id: str
+        self,
+        db: AsyncSession,
+        plan_id: str,
+        step_id: str,
+        student_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """完成学习步骤"""
+        """完成学习步骤
+
+        - 传入 student_id 时校验计划归属，防止越权操作他人计划
+        - 步骤必须属于该计划
+        - 重复完成同一幂等（不重复累加 completed_steps）
+        - completed_steps 以数据库实际完成数重算，不依赖 +1 累加
+        """
         try:
-            # 更新步骤状态
-            await db.execute(
-                update(StudyPlanStep)
-                .where(StudyPlanStep.id == uuid.UUID(step_id))
-                .values(
-                    status="completed",
-                    completed_at=datetime.now(timezone.utc)
-                )
-            )
-            
-            # 获取当前计划
-            plan_result = await db.execute(
-                select(StudyPlan).where(StudyPlan.id == uuid.UUID(plan_id))
-            )
+            try:
+                plan_uuid = uuid.UUID(plan_id)
+                step_uuid = uuid.UUID(step_id)
+            except (ValueError, AttributeError, TypeError):
+                raise ValueError("学习计划或步骤不存在")
+
+            plan_query = select(StudyPlan).where(StudyPlan.id == plan_uuid)
+            if student_id is not None:
+                plan_query = plan_query.where(StudyPlan.student_id == uuid.UUID(student_id))
+            plan_result = await db.execute(plan_query)
             plan = plan_result.scalar_one_or_none()
-            
             if not plan:
                 raise ValueError("学习计划不存在")
-            
-            # 更新计划进度
-            new_completed = plan.completed_steps + 1
-            
-            # 检查是否全部完成
-            all_completed = new_completed >= plan.total_steps
-            
+
+            step_result = await db.execute(
+                select(StudyPlanStep).where(
+                    StudyPlanStep.id == step_uuid,
+                    StudyPlanStep.plan_id == plan.id,
+                )
+            )
+            step = step_result.scalar_one_or_none()
+            if not step:
+                raise ValueError("学习步骤不存在")
+
+            if step.status == "completed":
+                total = int(plan.total_steps or 0)
+                completed = int(plan.completed_steps or 0)
+                return {
+                    "success": True,
+                    "completed_steps": completed,
+                    "total_steps": total,
+                    "all_completed": plan.status == "completed",
+                    "plan_status": plan.status,
+                    "already_completed": True,
+                }
+
+            now = datetime.now(timezone.utc)
+            await db.execute(
+                update(StudyPlanStep)
+                .where(StudyPlanStep.id == step.id)
+                .values(status="completed", completed_at=now)
+            )
+
+            completed_result = await db.execute(
+                select(func.count(StudyPlanStep.id)).where(
+                    StudyPlanStep.plan_id == plan.id,
+                    StudyPlanStep.status == "completed",
+                )
+            )
+            new_completed = int(completed_result.scalar() or 0)
+
+            total_result = await db.execute(
+                select(func.count(StudyPlanStep.id)).where(StudyPlanStep.plan_id == plan.id)
+            )
+            total_steps = int(total_result.scalar() or 0) or int(plan.total_steps or 0)
+            all_completed = total_steps > 0 and new_completed >= total_steps
+
             update_values = {
                 "completed_steps": new_completed,
-                "updated_at": datetime.now(timezone.utc)
+                "total_steps": total_steps,
+                "updated_at": now,
+                "status": "completed" if all_completed else "learning",
             }
-            
             if all_completed:
-                update_values["status"] = "completed"
-                update_values["completed_at"] = datetime.now(timezone.utc)
+                update_values["completed_at"] = now
             else:
-                update_values["status"] = "learning"
-            
+                update_values["completed_at"] = None
+
             await db.execute(
-                update(StudyPlan)
-                .where(StudyPlan.id == uuid.UUID(plan_id))
-                .values(**update_values)
+                update(StudyPlan).where(StudyPlan.id == plan.id).values(**update_values)
             )
-            
-            # 如果有下一步，激活下一步
-            if not all_completed:
-                next_step_result = await db.execute(
-                    select(StudyPlanStep)
-                    .where(
-                        and_(
-                            StudyPlanStep.plan_id == uuid.UUID(plan_id),
-                            StudyPlanStep.order == new_completed + 1
-                        )
-                    )
+
+            # 将剩余未完成步骤中 order 最小的一步激活为 current
+            next_step_result = await db.execute(
+                select(StudyPlanStep)
+                .where(
+                    StudyPlanStep.plan_id == plan.id,
+                    StudyPlanStep.status != "completed",
                 )
-                next_step = next_step_result.scalar_one_or_none()
-                if next_step:
-                    await db.execute(
-                        update(StudyPlanStep)
-                        .where(StudyPlanStep.id == next_step.id)
-                        .values(status="current")
-                    )
-            
+                .order_by(StudyPlanStep.order)
+                .limit(1)
+            )
+            next_step = next_step_result.scalar_one_or_none()
+            if next_step and next_step.status != "current":
+                await db.execute(
+                    update(StudyPlanStep)
+                    .where(StudyPlanStep.id == next_step.id)
+                    .values(status="current")
+                )
+
             await db.commit()
-            
+
             return {
                 "success": True,
                 "completed_steps": new_completed,
-                "total_steps": plan.total_steps,
+                "total_steps": total_steps,
                 "all_completed": all_completed,
-                "plan_status": "completed" if all_completed else "learning"
+                "plan_status": "completed" if all_completed else "learning",
             }
-            
+
+        except ValueError:
+            await db.rollback()
+            raise
         except Exception as e:
             logger.error("完成步骤失败: %s", e)
             await db.rollback()

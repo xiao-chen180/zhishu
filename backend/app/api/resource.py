@@ -7,7 +7,7 @@ import time
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, field_validator, Field
-from typing import List
+from typing import List, Literal
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
 from app.core.database import get_db, async_session
@@ -97,16 +97,21 @@ class ReviewRequest(BaseModel):
 
 class LearningPackageRequest(BaseModel):
     student_id: str
-    knowledge_point: str
-    phase: str
+    knowledge_point: str = Field(..., min_length=1, max_length=100)
+    phase: Literal["learn", "practice", "review"]
     # 默认复用已生成的同阶段资源；force=True 时强制重新生成
     force: bool = False
+
+    @field_validator("student_id")
+    @classmethod
+    def _validate_uuid(cls, v: str) -> str:
+        return _validate_uuid(v)
 
 
 class ExerciseGenerateRequest(BaseModel):
     student_id: str
-    knowledge_point: str
-    count: int = 5
+    knowledge_point: str = Field(..., min_length=1, max_length=100)
+    count: int = Field(5, ge=1, le=30)
     exercise_type: str = "all"
     types: List[str] = Field(default_factory=lambda: ["choice", "short_answer"])
 
@@ -670,6 +675,9 @@ async def generate_exercises_stream(
     req: ExerciseGenerateRequest,
     user: Student = Depends(get_current_user),
 ):
+    if str(user.id) != req.student_id:
+        raise HTTPException(status_code=403, detail="只能操作自己的学习数据")
+
     async def event_generator():
         try:
             yield sse_progress(0.2, "正在分析知识点...")
@@ -715,6 +723,8 @@ async def generate_exercises(
     user: Student = Depends(get_current_user),
 ):
     """非流式生成练习题"""
+    if str(user.id) != req.student_id:
+        raise HTTPException(status_code=403, detail="只能操作自己的学习数据")
     import time
     start_time = time.time()
     

@@ -30,6 +30,15 @@ logger = logging.getLogger(__name__)
 # 传给 LLM 的历史消息上限（保留最近 N 条，避免长会话 prompt 无限膨胀）
 HISTORY_LIMIT = 20
 
+# 持有后台标题生成任务引用，避免任务对象被 GC 提前回收
+_TITLE_TASKS: set[asyncio.Task] = set()
+
+
+def _schedule_title_generation(session_id: uuid.UUID, message: str) -> None:
+    task = asyncio.create_task(_generate_session_title(session_id, message))
+    _TITLE_TASKS.add(task)
+    task.add_done_callback(_TITLE_TASKS.discard)
+
 
 async def _generate_session_title(session_id: uuid.UUID, message: str) -> None:
     """后台生成会话标题并更新；失败静默忽略（保留消息前缀作为兜底标题）。
@@ -604,7 +613,7 @@ async def stream_chat(req: ChatRequest, db: AsyncSession = Depends(get_db), user
         )
         db.add(session)
         await db.commit()
-        asyncio.create_task(_generate_session_title(session.id, req.message))
+        _schedule_title_generation(session.id, req.message)
 
     # 保存用户消息
     user_msg = ChatMessage(
@@ -668,7 +677,7 @@ async def stream_chat(req: ChatRequest, db: AsyncSession = Depends(get_db), user
 
         except Exception as e:
             import traceback
-            yield f"data: {json.dumps({'type': 'error', 'message': f'服务器内部错误: {str(e)}'}, ensure_ascii=False)}\n\n"
+            yield f"data: {json.dumps({'type': 'error', 'message': '服务器内部错误，请稍后重试'}, ensure_ascii=False)}\n\n"
             yield f"data: {json.dumps({'type': 'done'}, ensure_ascii=False)}\n\n"
             logger.exception("[chat/stream] 异常")
 
@@ -817,17 +826,30 @@ def _quick_route(msg: str) -> str | None:
             if _re.search(pattern, msg_lower):
                 return intent
 
-    # 单一意图
+    # 单一意图（document 延后判断：避免“用一句话解释什么是栈”这类短问答被送进整篇文档生成）
     non_tutor_intents = {
         "profile": ["画像", "分析我的", "了解我", "学习情况"],
         "mindmap": ["思维导图", "脑图", "知识结构", "导图", "结构图"],
         "exercise": ["练习", "题目", "出题", "测试", "考核", "做题"],
-        "document": ["教程", "学习材料", "讲解", "解释", "介绍一下", "说明"],
         "audio": ["音频", "语音讲解"],
     }
     for intent, words in non_tutor_intents.items():
         if any(w in msg_lower for w in words):
             return intent
+
+    # 明确的文档/资料请求关键词（命中这些才走整篇文档生成）
+    doc_request_words = ["教程", "学习材料", "学习文档", "资料", "笔记", "详细讲解", "系统讲解", "总结一下", "整理一份"]
+    question_words = ["为什么", "怎么", "什么", "如何", "原理", "区别", "对比", "比较", "等于", "多少", "几", "？", "?", "请问"]
+    is_question = any(w in msg_lower for w in question_words)
+    has_doc_request = any(w in msg_lower for w in doc_request_words)
+
+    # 简短提问（含“解释/讲解/介绍一下”）优先走 tutor 真流式回答
+    if is_question and not has_doc_request:
+        return "tutor"
+
+    document_words = ["教程", "学习材料", "讲解", "解释", "介绍一下", "说明"]
+    if any(w in msg_lower for w in document_words):
+        return "document"
 
     # tutor 最后检查（避免"讲解...并出题"被误判为 tutor）
     # 简单问题（"什么是 X"、"为什么XX"）走 tutor 真流式
