@@ -25,13 +25,15 @@ if ($Dev) {
 }
 
 # 0. 启动前检查端口
-Write-Host "[0/4] 检查端口占用..." -ForegroundColor Gray
+Write-Host "[0/5] 检查端口占用..." -ForegroundColor Gray
 $portCheck = @{
     '8001' = (netstat -ano | Select-String ':8001.*LISTENING')
     '3000' = (netstat -ano | Select-String ':3000.*LISTENING')
+    '5432' = (netstat -ano | Select-String ':5432.*LISTENING')
+    '6379' = (netstat -ano | Select-String ':6379.*LISTENING')
 }
 
-foreach ($port in @('8001', '3000')) {
+foreach ($port in @('8001', '3000', '5432', '6379')) {
     if ($portCheck[$port]) {
         $pid_line = ($portCheck[$port] -split '\s+')[-1]
         Write-Host "  ⚠️ 端口 $port 已被 PID $pid_line 占用" -ForegroundColor Yellow
@@ -45,13 +47,45 @@ foreach ($port in @('8001', '3000')) {
     }
 }
 
-# 1. 启动后端（生产模式非 reload；开发模式带 --reload 热更新）
-if ($Dev) {
-    Write-Host "[1/4] 启动后端 (端口 8001, dev 模式 - 带 --reload 热更新)..." -ForegroundColor Cyan
-    $backendArgs = @('-m','uvicorn','app.main:app','--host','0.0.0.0','--port','8001','--reload')
+# 0.5 启动 PostgreSQL / Redis（后端与 Celery 依赖）
+Write-Host "[0.5/5] 启动数据库与缓存..." -ForegroundColor Gray
+$pgCtl = Get-ChildItem 'D:\Program Files\postgresql' -Recurse -Filter 'pg_ctl.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+$redisServer = 'C:\Program Files\Redis\redis-server.exe'
+if ($pgCtl -and $pgCtl -match '\\bin\\pg_ctl\.exe$') {
+    # pg_ctl 位于 <pg>\bin\pg_ctl.exe，data 位于 <pg>\data
+    $pgRoot = Split-Path (Split-Path $pgCtl -Parent) -Parent
+    $pgData = Join-Path $pgRoot 'data'
+    if (-not ($portCheck['5432']) -and (Test-Path $pgData)) {
+        try {
+            & $pgCtl start -D $pgData -l "$env:TEMP\zhishu_pg.log" -w | Out-Null
+            Write-Host "  ✅ PostgreSQL 已启动" -ForegroundColor Green
+        } catch {
+            Write-Host "  ⚠️ PostgreSQL 启动失败（可能已通过系统服务运行）" -ForegroundColor Yellow
+        }
+    }
 } else {
-    Write-Host "[1/4] 启动后端 (端口 8001, 生产模式 - 非 reload)..." -ForegroundColor Cyan
-    $backendArgs = @('-m','uvicorn','app.main:app','--host','0.0.0.0','--port','8001')
+    Write-Host "  ⚠️ 未找到 pg_ctl.exe，跳过 PostgreSQL 启动（若未运行请手动启动）" -ForegroundColor Yellow
+}
+if (-not ($portCheck['6379']) -and (Test-Path $redisServer)) {
+    try {
+        $redisConf = 'C:\Program Files\Redis\redis.windows.conf'
+        if (-not (Test-Path $redisConf)) { $redisConf = $null }
+        $redisArgs = if ($redisConf) { @("`"$redisConf`"") } else { @() }
+        Start-Process -FilePath $redisServer -ArgumentList $redisArgs -WindowStyle Hidden | Out-Null
+        Write-Host "  ✅ Redis 已启动" -ForegroundColor Green
+    } catch {
+        Write-Host "  ⚠️ Redis 启动失败（可能已作为系统服务运行）" -ForegroundColor Yellow
+    }
+}
+
+# 1. 启动后端（生产模式非 reload；开发模式带 --reload 热更新）
+# 绑定 127.0.0.1 仅本机可访问，避免局域网暴露；需对外时改 0.0.0.0
+if ($Dev) {
+    Write-Host "[1/5] 启动后端 (端口 8001, dev 模式 - 带 --reload 热更新)..." -ForegroundColor Cyan
+    $backendArgs = @('-m','uvicorn','app.main:app','--host','127.0.0.1','--port','8001','--reload')
+} else {
+    Write-Host "[1/5] 启动后端 (端口 8001, 生产模式 - 非 reload)..." -ForegroundColor Cyan
+    $backendArgs = @('-m','uvicorn','app.main:app','--host','127.0.0.1','--port','8001')
 }
 $backendExe = Join-Path $BackendDir 'venv\Scripts\python.exe'
 $backendLog = Join-Path $LogDir 'backend.log'
@@ -68,7 +102,7 @@ $backendProc = Start-Process -FilePath $backendExe `
 Write-Host "  后端 PID: $($backendProc.Id)" -ForegroundColor Green
 
 # 2. 启动前端
-Write-Host "[2/4] 启动前端 (端口 3000)..." -ForegroundColor Cyan
+Write-Host "[2/5] 启动前端 (端口 3000)..." -ForegroundColor Cyan
 $frontendLog = Join-Path $LogDir 'frontend.log'
 $frontendErr = Join-Path $LogDir 'frontend.err.log'
 
@@ -124,7 +158,7 @@ $frontendProc = Start-Process -FilePath $nextExe `
 Write-Host "  前端 PID: $($frontendProc.Id)" -ForegroundColor Green
 
 # 2.5 启动 Celery worker + beat（定时评估报告依赖 Redis）
-Write-Host "[2.5/4] 启动 Celery worker + beat..." -ForegroundColor Cyan
+Write-Host "[2.5/5] 启动 Celery worker + beat..." -ForegroundColor Cyan
 $celeryArgs = @('-m','celery','-A','app.core.celery_config:celery_app')
 $celeryWorkerProc = Start-Process -FilePath $backendExe `
     -ArgumentList ($celeryArgs + @('worker','--pool=solo','--loglevel=info')) `
@@ -152,7 +186,7 @@ Write-Host "  Celery worker PID: $($celeryWorkerProc.Id) / beat PID: $($celeryBe
     started_at = (Get-Date).ToString('o')
 } | ConvertTo-Json | Set-Content -Path $PidFile
 
-Write-Host "[3/4] 等待服务就绪..." -ForegroundColor Gray
+Write-Host "[3/5] 等待服务就绪..." -ForegroundColor Gray
 $backendOK = $false
 $frontendOK = $false
 # 后端 60s (startup 期间 scheduled_analysis 后台任务会偶发抢占 health 请求,需要更长等待窗口)
@@ -174,7 +208,7 @@ for ($i = 1; $i -le $frontendTimeout; $i++) {
 }
 
 # 4. 验证状态
-Write-Host "[4/4] 启动结果:" -ForegroundColor White
+Write-Host "[4/5] 启动结果:" -ForegroundColor White
 $modeLabel = if ($Dev) { '开发模式' } else { '生产模式' }
 if ($backendOK) {
     Write-Host "  ✅ 后端: http://localhost:8001  (PID $($backendProc.Id))" -ForegroundColor Green

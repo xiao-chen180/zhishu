@@ -571,99 +571,118 @@ async def generate_learning_package_stream(
     db: AsyncSession = Depends(get_db),
     user: Student = Depends(get_current_user),
 ):
-    """生成某个 KP 某个阶段的学习包"""
+    """生成某个 KP 某个阶段的学习包（真 SSE 流式，实时回传进度）"""
     if str(user.id) != req.student_id:
         raise HTTPException(status_code=403, detail="只能操作自己的学习数据")
-
-    # 获取画像
-    profile_result = await db.execute(
-        select(StudentProfile)
-        .where(StudentProfile.student_id == uuid.UUID(req.student_id))
-        .limit(1)
-    )
-    profile = profile_result.scalar_one_or_none()
-    student_profile = profile.dimensions if profile else None
 
     phase = req.phase
     type_map = {"learn": "knowledge", "practice": "exercise", "review": "code"}
     resource_type = type_map.get(phase, "knowledge")
 
-    # 同阶段资源已存在时直接复用，避免重复调用 LLM / 防幻觉验证
-    if not req.force:
-        existing_result = await db.execute(
-            select(Resource)
-            .where(
-                Resource.student_id == uuid.UUID(req.student_id),
-                Resource.knowledge_point == req.knowledge_point,
-                Resource.resource_type == resource_type,
+    async def event_generator():
+        try:
+            # 获取画像
+            yield sse_progress(0.05, "正在读取学习画像...")
+            profile_result = await db.execute(
+                select(StudentProfile)
+                .where(StudentProfile.student_id == uuid.UUID(req.student_id))
+                .limit(1)
             )
-            .order_by(Resource.created_at.desc())
-            .limit(1)
-        )
-        existing = existing_result.scalar_one_or_none()
-        if existing:
-            return {
-                "resource_id": str(existing.id),
+            profile = profile_result.scalar_one_or_none()
+            student_profile = profile.dimensions if profile else None
+
+            # 同阶段资源已存在时直接复用，避免重复调用 LLM / 防幻觉验证
+            if not req.force:
+                existing_result = await db.execute(
+                    select(Resource)
+                    .where(
+                        Resource.student_id == uuid.UUID(req.student_id),
+                        Resource.knowledge_point == req.knowledge_point,
+                        Resource.resource_type == resource_type,
+                    )
+                    .order_by(Resource.created_at.desc())
+                    .limit(1)
+                )
+                existing = existing_result.scalar_one_or_none()
+                if existing:
+                    yield sse_progress(1.0, "已复用已生成资源")
+                    yield sse_result({
+                        "resource_id": str(existing.id),
+                        "knowledge_point": req.knowledge_point,
+                        "phase": phase,
+                        "content": existing.content,
+                        "reused": True,
+                    })
+                    yield sse_done()
+                    return
+
+            # 生成内容
+            yield sse_progress(0.15, f"正在生成{ {'learn':'学习内容','practice':'练习题','review':'复习代码'}.get(phase, '学习内容') }...")
+            content = {}
+            if phase == "learn":
+                content = await document_agent.generate(
+                    knowledge_point=req.knowledge_point,
+                    student_profile=student_profile,
+                    resource_type="all",
+                )
+            elif phase == "practice":
+                content = await exercise_agent.generate(
+                    knowledge_point=req.knowledge_point,
+                    student_profile=student_profile,
+                    exercise_type="all",
+                    count=5,
+                )
+            elif phase == "review":
+                content = await document_agent.generate(
+                    knowledge_point=req.knowledge_point,
+                    student_profile=student_profile,
+                    resource_type="code",
+                )
+
+            # 防幻觉验证（validate 内部会在无 RAG 上下文时自动跳过 LLM 层）
+            yield sse_progress(0.75, "正在进行质量校验...")
+            text_to_validate = content.get("knowledge", "") or content.get("code", "") or str(content)
+            if text_to_validate:
+                validation = await anti_hallucination.validate(
+                    content=text_to_validate,
+                    knowledge_point=req.knowledge_point,
+                )
+                content["validation"] = {
+                    "passed": validation.passed,
+                    "issues": validation.issues,
+                    "confidence": validation.confidence,
+                }
+
+            # 保存资源
+            yield sse_progress(0.9, "正在保存资源...")
+            resource = Resource(
+                id=uuid.uuid4(),
+                student_id=uuid.UUID(req.student_id),
+                title=f"{req.knowledge_point} - {phase}",
+                resource_type=resource_type,
+                content=content,
+                knowledge_point=req.knowledge_point,
+                difficulty=50,
+            )
+            db.add(resource)
+            await db.commit()
+
+            yield sse_progress(1.0, "生成完成")
+            yield sse_result({
+                "resource_id": str(resource.id),
                 "knowledge_point": req.knowledge_point,
                 "phase": phase,
-                "content": existing.content,
-                "reused": True,
-            }
+                "content": content,
+            })
+            yield sse_done()
 
-    # 生成内容
-    content = {}
-    if phase == "learn":
-        content = await document_agent.generate(
-            knowledge_point=req.knowledge_point,
-            student_profile=student_profile,
-            resource_type="all",
-        )
-    elif phase == "practice":
-        content = await exercise_agent.generate(
-            knowledge_point=req.knowledge_point,
-            student_profile=student_profile,
-            exercise_type="all",
-            count=5,
-        )
-    elif phase == "review":
-        content = await document_agent.generate(
-            knowledge_point=req.knowledge_point,
-            student_profile=student_profile,
-            resource_type="code",
-        )
+        except Exception as e:
+            logger.exception("[learning-package/generate/stream] 异常")
+            await db.rollback()
+            yield sse_error("生成失败，请稍后重试")
+            yield sse_done()
 
-    # 防幻觉验证
-    text_to_validate = content.get("knowledge", "") or content.get("code", "") or str(content)
-    if text_to_validate:
-        validation = await anti_hallucination.validate(
-            content=text_to_validate,
-            knowledge_point=req.knowledge_point,
-        )
-        content["validation"] = {
-            "passed": validation.passed,
-            "issues": validation.issues,
-            "confidence": validation.confidence,
-        }
-
-    # 保存资源
-    resource = Resource(
-        id=uuid.uuid4(),
-        student_id=uuid.UUID(req.student_id),
-        title=f"{req.knowledge_point} - {phase}",
-        resource_type=resource_type,
-        content=content,
-        knowledge_point=req.knowledge_point,
-        difficulty=50,
-    )
-    db.add(resource)
-    await db.commit()
-
-    return {
-        "resource_id": str(resource.id),
-        "knowledge_point": req.knowledge_point,
-        "phase": phase,
-        "content": content,
-    }
+    return sse_stream_response(event_generator())
 
 
 # ====================================================================

@@ -18,6 +18,7 @@ from app.core.agent_metrics import agent_metrics
 from app.models.student import Student
 from app.services.study_plan_service import study_plan_service
 from app.agents.learning_guide_agent import learning_guide_agent
+from app.core.ttl_cache import learning_guide_cache, cache_or_compute
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -246,9 +247,15 @@ async def generate_learning_guide(
     """生成结构化学习指引（LearningGuideAgent专用，需登录）"""
     t0 = time.time()
     try:
-        guide = await learning_guide_agent.generate(
-            knowledge_point=req.knowledge_point,
-            path_context=req.path_context,
+        # 学习指引对同一知识点是幂等的，按知识点缓存，避免每次进入节点都重复调用 LLM
+        cache_key = f"guide:{req.knowledge_point.strip()}"
+        guide = await cache_or_compute(
+            learning_guide_cache,
+            cache_key,
+            lambda: learning_guide_agent.generate(
+                knowledge_point=req.knowledge_point,
+                path_context=req.path_context,
+            ),
         )
         agent_metrics.record("learning_guide", True, (time.time() - t0) * 1000)
         return {"success": True, "data": guide}

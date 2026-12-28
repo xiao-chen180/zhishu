@@ -423,6 +423,21 @@ export const resourceApi = {
       method: 'POST',
       body: JSON.stringify({ student_id, knowledge_point, phase }),
     }),
+
+  // SSE 流式生成学习包：实时回传进度事件（progress/result/done/error）
+  generateLearningPackageStream: (
+    student_id: string,
+    knowledge_point: string,
+    phase: string,
+    onEvent: (e: ChatEvent) => void,
+  ): (() => void) =>
+    createEventStream(
+      `${BASE_URL}/resource/learning-package/generate/stream`,
+      { student_id, knowledge_point, phase },
+      onEvent,
+      // 生成类 POST 接口：超时放宽到 180s，且不自动重试（避免重复生成）
+      { timeoutMs: 180_000, retry: false },
+    ),
 }
 
 // ===== Evaluation =====

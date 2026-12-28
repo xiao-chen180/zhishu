@@ -253,7 +253,9 @@ class AntiHallucinationService:
             min_confidence = min(min_confidence, source_result.confidence)
 
         # 第三层：LLM 校验（可选）
-        if not skip_llm:
+        # 无参考上下文（RAG 未命中/未启用）时，LLM 语义校验既慢又无参考意义，
+        # 自动跳过，仅保留第一、二层的快速规则检测。
+        if not skip_llm and context_chunks:
             llm_result = await self.llm_validator.validate(
                 content, context_chunks, knowledge_point
             )
